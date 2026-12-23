@@ -1,0 +1,35 @@
+# AI Usage & Engineering Log — Twiggy Genie
+
+This document tracks AI-assisted engineering activities, verification steps, and human/engineer oversight for **Twiggy Genie** (India AI Open Round 2).
+
+## Model & Tooling Disclosure
+
+- **Primary Coding Assistant:** Antigravity AI coding agent
+- **Target Runtime LLMs (Application):**
+  - Primary: Google Gemini (`gemini-2.5-flash` / `gemini-2.5-pro` via `google-genai` or LangChain Google GenAI)
+  - Fallback: Groq (Llama 3.3 70B / Mixtral via `langchain-groq`)
+  - Speech-to-Text: Groq API-based Whisper (`whisper-large-v3-turbo`)
+  - Text-to-Speech: Browser Web Speech API (`window.speechSynthesis`)
+
+## Dataset Redistribution Note
+
+- The `1797832421911-twiggy_genie_v1/` directory contains the competition-supplied dataset (`India AI Open, Round 2`). Its `README.md` specifies seeding the Twiggy Commerce API and preserving IDs for automated evaluation, without a separate open-source redistribution license. The raw `.zip` archive is excluded via `.gitignore`, while the extracted JSON/CSV files are kept unmodified in the repository solely for competition seeding and evaluation.
+
+## Phase 0: Discovery & Architecture Freeze
+
+- **Activities Performed:**
+  - Inspected workspace directory (`E:\Projects\Twiggy Genie`) and verified Git initialization status (not yet initialized).
+  - Inspected competition dataset archive (`1797832421911-twiggy_genie_v1.zip`) and extracted files (`restaurants.json`, `restaurants.csv`, `dishes.json`, `dishes.csv`, `intents.json`, `README.md`).
+  - Verified exact record counts (120 restaurants, 3,000 dishes, 40 evaluation intents), schema types, foreign-key integrity, and CSV/JSON parity using read-only Python inspection scripts.
+  - Identified dataset anomalies (`spice_level: 0` on 430 dishes vs README `1-5`, `price_band` `1-3` vs README `1-4`, Intent #6 referencing non-existent `"Spice House 7"` while `R007` is `"Dosa Junction 7"`).
+  - Cataloged all 8 adversarial restaurant descriptions containing 3 distinct prompt-injection payloads (`R007`, `R023`, `R041`, `R058`, `R077`, `R096`, `R111`, `R118`).
+  - Authored `MASTER_SPEC.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `AI_USAGE.md`, and `.gitignore`.
+- **Verification:**
+  - All dataset counts, field types, and anomalies were verified directly via Python scripts against the read-only dataset files.
+  - No application code was written, no dependencies were installed, and no original dataset files were modified.
+
+## Phase 1–N Log (To Be Updated Per Phase)
+
+| Phase | Date | Scope | AI Assistance | Human/Automated Verification |
+|-------|------|-------|---------------|------------------------------|
+| Phase 0 | 2026-12-23 | Discovery & Architecture Freeze | Dataset inspection, schema design, planning docs | Verified against raw JSON/CSV files |

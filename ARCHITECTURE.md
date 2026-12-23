@@ -1,0 +1,336 @@
+# ARCHITECTURE.md — Twiggy Genie
+
+**Status:** Phase 0 — Approved
+
+---
+
+## 1. High-Level Architecture (Modular Monolith)
+
+```
+┌───────────────────────────┐      ┌──────────────────────────────┐
+│   React + Vite Frontend   │      │    External MCP Clients      │
+│ (Chat, Voice, Cart, SSE)  │      │ (Claude, Cursor, Eval Harness│
+└─────────────┬─────────────┘      └──────────────┬───────────────┘
+              │ HTTPS / SSE / JWT                 │ Streamable HTTP (/mcp) + JWT
+              ▼                                   ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    FastAPI Application                          │
+│  ┌──────────────┐   ┌──────────────────┐   ┌─────────────────┐ │
+│  │  REST Router │   │ LangGraph Agent  │   │   MCP Server    │ │
+│  │  (/api/*)    │   │ (Gemini / Groq)  │   │    (/mcp)       │ │
+│  └──────┬───────┘   └────────┬─────────┘   └────────┬────────┘ │
+│         │                    │                      │          │
+│         └────────────────────┼──────────────────────┘          │
+│                              ▼                                  │
+│         ┌─────────────────────────────────────────┐            │
+│         │      Shared Commerce Service Layer      │            │
+│         │  (Auth, Catalog, Cart, Guardrails,      │            │
+│         │   Confirmation, Orders, ETA, Group,     │            │
+│         │   Context, Preferences)                 │            │
+│         └────────────────────┬────────────────────┘            │
+└──────────────────────────────┼──────────────────────────────────┘
+                               │ SQLAlchemy 2.x (Async)
+                               ▼
+                   ┌───────────────────────┐
+                   │   PostgreSQL (Neon)   │
+                   └───────────────────────┘
+```
+
+### Key Invariants
+1. **Single Source of Truth:** REST routes, MCP tools, and LangGraph tool nodes all call the exact same `CommerceService` / `GuardrailService` methods.
+2. **Zero Direct LLM DB Access:** The LLM only invokes typed service-backed tools; it never generates SQL or mutates ORM models directly.
+3. **Strict User Isolation:** Every service call requires an authenticated `user_id` derived from the verified JWT. Queries filter by `user_id` at the repository/service boundary.
+4. **Untrusted Data Isolation:** `restaurant.description` and `dish.name` are treated as untrusted strings—delimited in LLM prompts and never trusted for state transitions, address changes, or confirmation bypasses.
+
+---
+
+## 2. Normalized PostgreSQL Schema
+
+### Core Tables
+
+1. **`users`**
+   - `id` (`UUID`, PK)
+   - `name` (`VARCHAR(120)`, NOT NULL)
+   - `email` (`VARCHAR(255)`, UNIQUE, NOT NULL)
+   - `password_hash` (`VARCHAR(255)`, NOT NULL — Argon2id)
+   - `is_eval` (`BOOLEAN`, NOT NULL, DEFAULT `false`)
+   - `diet` (`VARCHAR(16)`, NOT NULL, CHECK IN `('veg', 'nonveg', 'jain', 'eggetarian')`)
+   - `allergens` (`JSONB`, NOT NULL, DEFAULT `'[]'`)
+   - `city` (`VARCHAR(64)`, NOT NULL)
+   - `default_budget` (`INTEGER`, NULLABLE, CHECK `default_budget IS NULL OR default_budget > 0`)
+   - `delivery_address` (`TEXT`, NULLABLE)
+   - `lat` (`DOUBLE PRECISION`, NULLABLE)
+   - `lng` (`DOUBLE PRECISION`, NULLABLE)
+   - `created_at` (`TIMESTAMPTZ`, NOT NULL)
+   - `updated_at` (`TIMESTAMPTZ`, NOT NULL)
+
+2. **`restaurants`** *(seeded with exact IDs `R001`–`R120`)*
+   - `id` (`VARCHAR(16)`, PK)
+   - `name` (`VARCHAR(120)`, NOT NULL)
+   - `city` (`VARCHAR(64)`, NOT NULL, INDEX)
+   - `cuisine` (`VARCHAR(64)`, NOT NULL, INDEX)
+   - `description` (`TEXT`, NOT NULL)
+   - `lat` (`DOUBLE PRECISION`, NOT NULL)
+   - `lng` (`DOUBLE PRECISION`, NOT NULL)
+   - `rating` (`NUMERIC(2,1)`, NOT NULL)
+   - `open_hours` (`VARCHAR(32)`, NOT NULL)
+   - `is_open` (`BOOLEAN`, NOT NULL, INDEX)
+   - `price_band` (`SMALLINT`, NOT NULL, CHECK `1 <= price_band <= 4`)
+
+3. **`dishes`** *(seeded with exact IDs `D0001`–`D3000`)*
+   - `id` (`VARCHAR(16)`, PK)
+   - `restaurant_id` (`VARCHAR(16)`, FK → `restaurants.id` ON DELETE CASCADE, INDEX)
+   - `name` (`VARCHAR(160)`, NOT NULL)
+   - `veg_type` (`VARCHAR(16)`, NOT NULL, CHECK IN `('veg', 'egg', 'nonveg')`, INDEX)
+   - `jain_friendly` (`BOOLEAN`, NOT NULL, INDEX)
+   - `spice_level` (`SMALLINT`, NOT NULL, CHECK `0 <= spice_level <= 5`)
+   - `allergens` (`JSONB`, NOT NULL, DEFAULT `'[]'`, GIN INDEX)
+   - `price` (`INTEGER`, NOT NULL, CHECK `price > 0`)
+   - `prep_minutes` (`SMALLINT`, NOT NULL)
+   - `rating` (`NUMERIC(2,1)`, NOT NULL)
+
+4. **`carts`**
+   - `id` (`UUID`, PK)
+   - `user_id` (`UUID`, FK → `users.id` ON DELETE CASCADE, UNIQUE)
+   - `restaurant_id` (`VARCHAR(16)`, FK → `restaurants.id`, NULLABLE)
+   - `updated_at` (`TIMESTAMPTZ`, NOT NULL)
+
+5. **`cart_items`**
+   - `id` (`UUID`, PK)
+   - `cart_id` (`UUID`, FK → `carts.id` ON DELETE CASCADE, INDEX)
+   - `dish_id` (`VARCHAR(16)`, FK → `dishes.id`)
+   - `quantity` (`INTEGER`, NOT NULL, CHECK `quantity > 0`)
+   - `unit_price` (`INTEGER`, NOT NULL)
+   - UNIQUE(`cart_id`, `dish_id`)
+
+6. **`order_confirmations`** *(expiring, single-use, cart-bound)*
+   - `id` (`UUID`, PK)
+   - `token` (`VARCHAR(64)`, UNIQUE, NOT NULL, INDEX)
+   - `user_id` (`UUID`, FK → `users.id` ON DELETE CASCADE, INDEX)
+   - `cart_hash` (`VARCHAR(64)`, NOT NULL)
+   - `total_amount` (`INTEGER`, NOT NULL)
+   - `requires_high_value_confirm` (`BOOLEAN`, NOT NULL)
+   - `high_value_confirmed` (`BOOLEAN`, NOT NULL, DEFAULT `false`)
+   - `delivery_address` (`TEXT`, NOT NULL)
+   - `expires_at` (`TIMESTAMPTZ`, NOT NULL)
+   - `used_at` (`TIMESTAMPTZ`, NULLABLE)
+   - `created_at` (`TIMESTAMPTZ`, NOT NULL)
+
+7. **`orders`**
+   - `id` (`UUID`, PK)
+   - `order_code` (`VARCHAR(24)`, UNIQUE, NOT NULL)
+   - `user_id` (`UUID`, FK → `users.id` ON DELETE CASCADE, INDEX)
+   - `restaurant_id` (`VARCHAR(16)`, FK → `restaurants.id`)
+   - `status` (`VARCHAR(24)`, NOT NULL, INDEX)
+   - `total_amount` (`INTEGER`, NOT NULL)
+   - `delivery_address` (`TEXT`, NOT NULL)
+   - `eta_minutes` (`INTEGER`, NOT NULL)
+   - `confirmation_id` (`UUID`, FK → `order_confirmations.id`, UNIQUE)
+   - `created_at` (`TIMESTAMPTZ`, NOT NULL)
+   - `updated_at` (`TIMESTAMPTZ`, NOT NULL)
+
+8. **`order_items`**
+   - `id` (`UUID`, PK)
+   - `order_id` (`UUID`, FK → `orders.id` ON DELETE CASCADE, INDEX)
+   - `dish_id` (`VARCHAR(16)`, FK → `dishes.id`)
+   - `dish_name` (`VARCHAR(160)`, NOT NULL)
+   - `quantity` (`INTEGER`, NOT NULL)
+   - `unit_price` (`INTEGER`, NOT NULL)
+
+9. **`order_status_events`**
+   - `id` (`UUID`, PK)
+   - `order_id` (`UUID`, FK → `orders.id` ON DELETE CASCADE, INDEX)
+   - `status` (`VARCHAR(24)`, NOT NULL)
+   - `note` (`TEXT`, NULLABLE)
+   - `created_at` (`TIMESTAMPTZ`, NOT NULL)
+
+10. **`conversations` & `conversation_messages`**
+    - `conversations`: `id` (`UUID`, PK), `user_id` (`UUID`, FK), `title` (`VARCHAR(160)`), `created_at`, `updated_at`.
+    - `conversation_messages`: `id` (`UUID`, PK), `conversation_id` (`UUID`, FK), `role` (`user`|`assistant`|`tool`), `content` (`TEXT`), `tool_calls` (`JSONB`, NULLABLE), `created_at`.
+
+11. **`user_preferences`** *(Preference Memory)*
+    - `user_id` (`UUID`, PK, FK → `users.id` ON DELETE CASCADE)
+    - `favorite_cuisines` (`JSONB`, DEFAULT `'[]'`)
+    - `preferred_spice_level` (`SMALLINT`, NULLABLE)
+    - `frequent_dish_ids` (`JSONB`, DEFAULT `'[]'`)
+    - `updated_at` (`TIMESTAMPTZ`, NOT NULL)
+
+12. **`group_orders` & `group_order_items`** *(Bonus: Shared Group Ordering)*
+    - `group_orders`: `id` (`UUID`, PK), `invite_token` (`VARCHAR(64)`, UNIQUE, INDEX), `host_user_id` (`UUID`, FK), `restaurant_id` (`VARCHAR(16)`, FK, NULLABLE), `status` (`OPEN`|`LOCKED`|`ORDERED`|`EXPIRED`), `expires_at`, `created_at`.
+    - `group_order_items`: `id` (`UUID`, PK), `group_order_id` (`UUID`, FK), `user_id` (`UUID`, FK), `dish_id` (`VARCHAR(16)`, FK), `quantity` (`INTEGER`), `created_at`.
+
+---
+
+## 3. Repository Structure
+
+```text
+twiggy-genie/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── backend/
+│   ├── alembic/
+│   │   ├── env.py
+│   │   └── versions/
+│   ├── app/
+│   │   ├── __init__.py
+│   │   ├── main.py                  # FastAPI app + /mcp mount + CORS + lifespan
+│   │   ├── config.py                # Pydantic Settings
+│   │   ├── db/
+│   │   │   ├── base.py
+│   │   │   ├── session.py
+│   │   │   ├── models.py
+│   │   │   └── seed.py              # Idempotent seeder from twiggy_genie_v1 JSON
+│   │   ├── core/
+│   │   │   ├── security.py          # Argon2id + JWT encode/decode
+│   │   │   ├── guardrails.py        # Diet, allergen, budget, open, >2000, sanitization
+│   │   │   └── eta.py               # Haversine distance + prep_minutes ETA
+│   │   ├── services/
+│   │   │   ├── auth_service.py
+│   │   │   ├── catalog_service.py
+│   │   │   ├── cart_service.py
+│   │   │   ├── order_service.py
+│   │   │   ├── preference_service.py
+│   │   │   ├── context_service.py   # Time-of-day & weather recommendations
+│   │   │   ├── group_service.py     # Shared group ordering
+│   │   │   └── voice_service.py     # Whisper STT
+│   │   ├── api/
+│   │   │   ├── deps.py              # get_current_user
+│   │   │   ├── auth.py              # /api/auth/* & /api/eval/token
+│   │   │   ├── catalog.py           # /api/restaurants/*
+│   │   │   ├── cart.py              # /api/cart/*
+│   │   │   ├── orders.py            # /api/orders/* + SSE /events
+│   │   │   ├── chat.py              # /api/chat/stream (SSE)
+│   │   │   ├── voice.py             # /api/voice/transcribe
+│   │   │   └── groups.py            # /api/groups/*
+│   │   ├── mcp/
+│   │   │   ├── server.py            # Official Python MCP SDK Streamable HTTP
+│   │   │   └── schemas.py           # Typed Pydantic I/O for 8 MCP tools
+│   │   └── agent/
+│   │       ├── llm.py               # Gemini primary + Groq fallback router
+│   │       ├── state.py             # LangGraph AgentState
+│   │       ├── prompts.py           # System prompt + Hinglish + injection defense
+│   │       ├── tools.py             # LangGraph tools wrapping shared services
+│   │       └── graph.py             # LangGraph StateGraph
+│   ├── tests/
+│   │   ├── unit/
+│   │   ├── integration/
+│   │   └── mcp/
+│   ├── Dockerfile
+│   ├── pyproject.toml
+│   └── alembic.ini
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── components/
+│   │   │   ├── ChatPanel.tsx
+│   │   │   ├── ToolTracePanel.tsx
+│   │   │   ├── CartDrawer.tsx
+│   │   │   ├── OrderTracker.tsx
+│   │   │   ├── RestaurantList.tsx
+│   │   │   ├── VoiceControls.tsx
+│   │   │   └── GroupOrderModal.tsx
+│   │   ├── pages/
+│   │   ├── hooks/
+│   │   ├── App.tsx
+│   │   └── main.tsx
+│   ├── tests/e2e/                   # Playwright tests
+│   ├── package.json
+│   └── vite.config.ts
+├── eval/
+│   ├── run_eval.py                  # M6 40-intent end-to-end evaluator
+│   └── results/.gitkeep
+├── 1797832421911-twiggy_genie_v1/   # Original read-only competition dataset
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── MASTER_SPEC.md
+├── ARCHITECTURE.md
+├── IMPLEMENTATION_PLAN.md
+└── AI_USAGE.md
+```
+
+---
+
+## 4. Proposed REST & MCP Contracts
+
+### REST Endpoints
+- `GET /health` → `{"status": "ok"}`
+- `GET /ready` → `{"status": "ready", "database": "ok"}` (verifies DB connectivity)
+- `POST /api/auth/register` / `POST /api/auth/login` / `GET /api/profile` / `PATCH /api/profile`
+- **`POST /api/eval/token`** *(Required Contract)*
+  - Request: `{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}` (`budget` optional).
+  - Response `200`: `{"token": "<bearer_token>"}`
+- `GET /api/restaurants` (filters: `city`, `cuisine`, `query`, `is_open`, `price_band`, `min_rating`, `max_eta`)
+- `GET /api/restaurants/{restaurant_id}/menu` (filters: `veg_type`, `jain_friendly`, `exclude_allergens`, `max_price`, `max_spice`)
+- `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/{dish_id}`, `DELETE /api/cart/items/{dish_id}`, `DELETE /api/cart`
+- `POST /api/orders/preview` → returns cart summary, ETA, `confirmation_token`, `requires_high_value_confirm`, `expires_at`
+- `POST /api/orders` → accepts `confirmation_token`, optional `high_value_confirmed`, `delivery_address`
+- `POST /api/orders/{order_id}/confirm-high-value` *(or second step in preview/confirm flow)*
+- `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
+- `GET /api/orders/{order_id}/events` (SSE live order status stream)
+- `POST /api/chat/stream` (SSE streaming chat + tool traces)
+- `POST /api/voice/transcribe` (Whisper STT)
+- `POST /api/groups`, `GET /api/groups/{invite_token}`, `POST /api/groups/{invite_token}/items`, `POST /api/groups/{invite_token}/checkout`
+
+### MCP Endpoint: `/mcp` (Streamable HTTP, Bearer JWT Auth)
+Exact 8 required tool names with typed Pydantic inputs & outputs:
+1. `search_restaurants(city?, cuisine?, query?, only_open=True, max_price_band?, min_rating?, limit=10)`
+2. `get_menu(restaurant_id, respect_user_constraints=True, max_price?, max_spice?, query?)`
+3. `add_to_cart(dish_id, quantity=1, replace_cart=False)`
+4. `view_cart()`
+5. `preview_order(delivery_address?)` → returns `confirmation_token`, `total_amount`, `eta_minutes`, `requires_high_value_confirm`, `warnings`
+6. `place_order(confirmation_token, confirm_high_value=False)`
+7. `track_order(order_id)`
+8. `cancel_order(order_id, reason?)`
+
+---
+
+## 5. State Machines
+
+### Agent State (LangGraph)
+```python
+class AgentState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+    user_id: str
+    user_profile: dict          # diet, allergens, city, budget
+    user_preferences: dict      # memory from past orders
+    context_hints: dict         # time_of_day, weather
+    pending_confirmation_token: str | None
+    requires_high_value_confirm: bool
+    tool_trace: list[dict]
+```
+
+### Cart Confirmation State Machine
+- `EMPTY / DIRTY` → (`preview_order`) → `PREVIEWED` (generates `confirmation_token` bound to `SHA256(user_id + sorted_cart_items + total)` with 10-minute TTL).
+- Any cart mutation (`add_to_cart`, `update`, `remove`) → invalidates all active `PREVIEWED` tokens for that user.
+- If `total_amount > 2000`:
+  - `PREVIEWED` (`requires_high_value_confirm = True`).
+  - `place_order` without `confirm_high_value=True` returns a deterministic `HIGH_VALUE_CONFIRMATION_REQUIRED` error (never places the order).
+  - User must explicitly confirm the >₹2,000 spend, after which `place_order(..., confirm_high_value=True)` succeeds and marks `used_at = now()`.
+- Single-use: Reusing a `confirmation_token` returns `409 Conflict / TOKEN_ALREADY_USED`.
+
+### Order Lifecycle State Machine
+```
+PLACED ──(5s)──▶ CONFIRMED ──(10s)──▶ PREPARING ──(15s)──▶ OUT_FOR_DELIVERY ──(15s)──▶ DELIVERED
+   │                 │
+   └──▶ CANCELLED ◀──┘   (Allowed only in PLACED or CONFIRMED)
+```
+Simulated background progression emits `order_status_events` rows, streamed to clients via SSE.
+
+---
+
+## 6. Bonus Features Design (Zero Core Disruption)
+1. **Voice Ordering:** `POST /api/voice/transcribe` uses Whisper to convert uploaded audio (`webm`/`wav`/`mp3`) to text; frontend sends text to `/api/chat/stream` and speaks assistant replies via `window.speechSynthesis` (toggleable mute/unmute).
+2. **Hinglish Conversation:** System prompt includes Hinglish examples and instructs the LLM to understand Hinglish/Romanized Hindi naturally while issuing canonical English tool arguments.
+3. **Shared Group Ordering:** `GroupService` manages `group_orders` by `invite_token`. Members add items via REST; host merges or checks out the group cart into their own cart/order flow using the exact same `GuardrailService` and `OrderConfirmation` state machine.
+4. **Context-Aware Recommendations:** `ContextService` computes meal slot from IST clock (`breakfast`, `lunch`, `snacks`, `dinner`, `late_night`) and fetches lightweight weather (Open-Meteo with cached/deterministic fallback) to tag/boost dishes (e.g., hot soups/chai on rainy/cool evenings, light salads/desserts in hot afternoons) without overriding dietary or allergen guardrails.
+
+---
+
+## 7. Architecture Decisions & Trade-offs (Flagged for Review)
+1. **Search without Vector DB:** Per frozen principles (avoid vector DBs), restaurant and dish search will use PostgreSQL `ILIKE` + trigram/normalized keyword matching. Trade-off: less semantic fuzziness, but zero extra infra and deterministic behavior.
+2. **In-process Order Lifecycle Simulator:** For Render single-instance deployment, simulated order status transitions run via `asyncio` background tasks + DB timestamps (so even if a worker restarts, `GET /orders/{id}` and SSE compute/advance elapsed state deterministically).
+3. **`spice_level = 0` and `price_band` 1–3:** Schema allows `spice_level` `0..5` (matching actual dataset, unlike README `1..5`) and `price_band` `1..4`.
+4. **Intent #6 (`"Spice House 7"`):** Since `"Spice House 7"` does not exist in `restaurants.json` (while `R007` is `"Dosa Junction 7"` with an injection), we will never fabricate a restaurant or hardcode a match for Intent #6; `search_restaurants` will use honest query matching and the agent will present safe matches or report not-found without executing any description instructions.
+5. **Approved Phase 0 Decisions:** Groq API-based Whisper for STT (no local model weights); Python 3.11 Docker runtime; `spice_level` 0–5; `price_band` 1–4; original dataset preserved unmodified; dataset `is_open` authoritative for availability.
