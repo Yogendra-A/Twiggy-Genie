@@ -226,10 +226,23 @@ class OrderConfirmation(Base):
     requires_high_value_confirm: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    high_value_challenge_token: Mapped[str | None] = mapped_column(
+        String(64), unique=True, nullable=True
+    )
     high_value_confirmed: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+    high_value_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     delivery_address: Mapped[str] = mapped_column(Text, nullable=False)
+    user_diet_snapshot: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="veg", server_default=text("'veg'")
+    )
+    user_allergens_snapshot: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    explicit_max_budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

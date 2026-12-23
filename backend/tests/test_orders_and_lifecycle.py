@@ -202,15 +202,17 @@ async def test_high_value_confirmation_and_profile_change_after_preview(
     assert preview.status_code == 200
     assert preview.json()["requires_high_value_confirm"] is True
     token = preview.json()["confirmation_token"]
+    challenge_token = preview.json()["high_value_challenge_token"]
+    assert challenge_token
 
-    # Rejected without confirm_high_value=True
+    # Rejected without completing server challenge (even if confirm_high_value=True)
     rejected = await client.post(
         "/api/orders",
-        json={"confirmation_token": token, "confirm_high_value": False},
+        json={"confirmation_token": token, "confirm_high_value": True},
         headers=headers,
     )
     assert rejected.status_code == 400
-    assert rejected.json()["error"]["code"] == "HIGH_VALUE_CONFIRMATION_REQUIRED"
+    assert rejected.json()["error"]["code"] == "HIGH_VALUE_CHALLENGE_REQUIRED"
 
     # Change user's diet to veg AFTER preview -> must be rejected on place_order
     patch_profile = await client.patch(
@@ -220,17 +222,25 @@ async def test_high_value_confirmation_and_profile_change_after_preview(
 
     diet_changed_place = await client.post(
         "/api/orders",
-        json={"confirmation_token": token, "confirm_high_value": True},
+        json={
+            "confirmation_token": token,
+            "confirm_high_value": True,
+            "high_value_challenge_token": challenge_token,
+        },
         headers=headers,
     )
     assert diet_changed_place.status_code == 422
-    assert diet_changed_place.json()["error"]["code"] == "DIET_OR_ALLERGEN_VIOLATION"
+    assert diet_changed_place.json()["error"]["code"] == "PROFILE_CHANGED_AFTER_PREVIEW"
 
-    # Restore diet to nonveg and place order with high-value confirmation
+    # Restore diet to nonveg, complete challenge, and place order
     await client.patch("/api/profile", json={"diet": "nonveg"}, headers=headers)
     placed = await client.post(
         "/api/orders",
-        json={"confirmation_token": token, "confirm_high_value": True},
+        json={
+            "confirmation_token": token,
+            "confirm_high_value": True,
+            "high_value_challenge_token": challenge_token,
+        },
         headers=headers,
     )
     assert placed.status_code == 201

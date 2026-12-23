@@ -184,7 +184,7 @@ async def test_cart_mixed_restaurant_closed_diet_allergen_and_isolation(
         headers=headers_a,
     )
     assert diet_res.status_code == 422
-    assert diet_res.json()["error"]["code"] == "DIET_OR_ALLERGEN_VIOLATION"
+    assert diet_res.json()["error"]["code"] == "DIET_VIOLATION"
 
     # Allergen violation rejected
     allergen_res = await client.post(
@@ -193,7 +193,7 @@ async def test_cart_mixed_restaurant_closed_diet_allergen_and_isolation(
         headers=headers_a,
     )
     assert allergen_res.status_code == 422
-    assert allergen_res.json()["error"]["code"] == "DIET_OR_ALLERGEN_VIOLATION"
+    assert allergen_res.json()["error"]["code"] == "ALLERGEN_VIOLATION"
 
     # Add from r1
     add_r1 = await client.post(

@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.eta import estimate_delivery_eta
 from app.core.exceptions import AppError
-from app.core.guardrails import check_dish_eligibility, compute_cart_hash
+from app.core.guardrails import (
+    check_dish_eligibility,
+    compute_cart_hash,
+    normalize_allergens,
+)
 from app.db.models import (
     CartItem,
     Dish,
@@ -21,6 +25,7 @@ from app.db.models import (
 )
 from app.schemas.commerce import (
     CartItemResponse,
+    ConfirmHighValueResponse,
     ETAInfo,
     OrderItemSnapshot,
     OrderListResponse,
@@ -113,11 +118,23 @@ async def _load_and_validate_cart_contents(
             user=user, dish=dish, restaurant=restaurant
         )
         if not eligibility.eligible:
+            primary_code = (
+                eligibility.violations[0].code
+                if eligibility.violations
+                else "DIET_OR_ALLERGEN_VIOLATION"
+            )
             raise AppError(
-                code="DIET_OR_ALLERGEN_VIOLATION",
+                code=primary_code,
                 message=f"{dish.name}: {'; '.join(eligibility.reasons)}",
                 status_code=422,
-                details={"dish_id": dish.id, "reasons": eligibility.reasons},
+                details={
+                    "dish_id": dish.id,
+                    "reasons": eligibility.reasons,
+                    "violations": [
+                        {"code": v.code, "message": v.message}
+                        for v in eligibility.violations
+                    ],
+                },
             )
 
         cart_item.unit_price = dish.price
@@ -146,18 +163,31 @@ async def preview_order(
     user: User,
     *,
     delivery_address: str | None = None,
+    max_budget: int | None = None,
 ) -> PreviewOrderResponse:
     settings = get_settings()
     restaurant, rows, item_responses, total_amount = await _load_and_validate_cart_contents(
         db, user
     )
 
-    resolved_address = (
-        delivery_address.strip()
-        if delivery_address and delivery_address.strip()
-        else (user.delivery_address.strip() if user.delivery_address else "")
-    )
-    if not resolved_address:
+    if max_budget is not None and total_amount > max_budget:
+        raise AppError(
+            code="EXPLICIT_BUDGET_EXCEEDED",
+            message=(
+                f"Cart total (₹{total_amount}) exceeds explicit order budget "
+                f"limit of ₹{max_budget}."
+            ),
+            status_code=422,
+            details={"total_amount": total_amount, "explicit_max_budget": max_budget},
+        )
+
+    if delivery_address and delivery_address.strip():
+        resolved_address = delivery_address.strip()
+    elif user.delivery_address and user.delivery_address.strip():
+        resolved_address = user.delivery_address.strip()
+    elif user.is_eval and user.city and user.city.strip():
+        resolved_address = f"[EVALUATION SIMULATED ADDRESS] City Center, {user.city.strip()}"
+    else:
         raise AppError(
             code="DELIVERY_ADDRESS_REQUIRED",
             message="A delivery address is required to preview and place an order",
@@ -180,6 +210,7 @@ async def preview_order(
         items=[(dish.id, ci.quantity, dish.price) for ci, dish in rows],
     )
     requires_high_value = total_amount > settings.high_value_order_threshold
+    challenge_token = secrets.token_urlsafe(24) if requires_high_value else None
     now = _utc_now()
     expires_at = now + timedelta(minutes=settings.confirmation_ttl_minutes)
     token = secrets.token_urlsafe(32)
@@ -191,8 +222,15 @@ async def preview_order(
         cart_hash=cart_hash,
         total_amount=total_amount,
         requires_high_value_confirm=requires_high_value,
+        high_value_challenge_token=challenge_token,
         high_value_confirmed=False,
+        high_value_confirmed_at=None,
         delivery_address=resolved_address,
+        user_diet_snapshot=user.diet,
+        user_allergens_snapshot=normalize_allergens(
+            user.allergens if isinstance(user.allergens, list) else []
+        ),
+        explicit_max_budget=max_budget,
         expires_at=expires_at,
     )
     db.add(confirmation)
@@ -214,9 +252,87 @@ async def preview_order(
             methodology=eta.methodology,
         ),
         requires_high_value_confirm=requires_high_value,
+        high_value_confirmed=False,
+        high_value_challenge_token=challenge_token,
         high_value_threshold=settings.high_value_order_threshold,
+        explicit_max_budget=max_budget,
         budget_status=build_budget_status(total_amount, user.default_budget),
         expires_at=expires_at,
+    )
+
+
+async def confirm_high_value_order(
+    db: AsyncSession,
+    user: User,
+    *,
+    confirmation_token: str,
+    challenge_token: str,
+) -> ConfirmHighValueResponse:
+    # Enforce consistent lock order: Cart -> OrderConfirmation
+    await get_or_create_locked_cart(db, user.id)
+    confirmation = await db.scalar(
+        select(OrderConfirmation)
+        .where(OrderConfirmation.token == confirmation_token)
+        .with_for_update()
+    )
+    if confirmation is None:
+        raise AppError(
+            code="CONFIRMATION_NOT_FOUND",
+            message="Order confirmation token is invalid or unknown",
+            status_code=404,
+        )
+    if confirmation.user_id != user.id:
+        raise AppError(
+            code="CONFIRMATION_FORBIDDEN",
+            message="Order confirmation does not belong to the authenticated user",
+            status_code=403,
+        )
+    if confirmation.used_at is not None:
+        raise AppError(
+            code="CONFIRMATION_ALREADY_USED",
+            message="Order confirmation token has already been used",
+            status_code=409,
+        )
+    if confirmation.invalidated_at is not None:
+        raise AppError(
+            code="CONFIRMATION_INVALIDATED",
+            message="Order confirmation was invalidated; please preview again",
+            status_code=409,
+        )
+    now = _utc_now()
+    if confirmation.expires_at <= now:
+        raise AppError(
+            code="CONFIRMATION_EXPIRED",
+            message="Order confirmation token has expired; please preview again",
+            status_code=410,
+        )
+    if (
+        not confirmation.requires_high_value_confirm
+        or not confirmation.high_value_challenge_token
+    ):
+        raise AppError(
+            code="HIGH_VALUE_CHALLENGE_NOT_REQUIRED",
+            message="This order does not require a high-value confirmation challenge",
+            status_code=400,
+        )
+    if not secrets.compare_digest(
+        challenge_token, confirmation.high_value_challenge_token
+    ):
+        raise AppError(
+            code="INVALID_HIGH_VALUE_CHALLENGE",
+            message="High-value confirmation challenge token is invalid",
+            status_code=403,
+        )
+
+    confirmation.high_value_confirmed = True
+    confirmation.high_value_confirmed_at = now
+    await db.commit()
+
+    return ConfirmHighValueResponse(
+        confirmation_token=confirmation.token,
+        high_value_confirmed=True,
+        total_amount=confirmation.total_amount,
+        expires_at=confirmation.expires_at,
     )
 
 
@@ -226,8 +342,12 @@ async def place_order(
     *,
     confirmation_token: str,
     confirm_high_value: bool = False,
+    high_value_challenge_token: str | None = None,
+    delivery_address: str | None = None,
 ) -> OrderResponse:
     settings = get_settings()
+    # Enforce consistent lock order across all mutations: Cart -> OrderConfirmation -> Order
+    cart = await get_or_create_locked_cart(db, user.id)
     confirmation = await db.scalar(
         select(OrderConfirmation)
         .where(OrderConfirmation.token == confirmation_token)
@@ -265,7 +385,29 @@ async def place_order(
             status_code=410,
         )
 
-    cart = await get_or_create_locked_cart(db, user.id)
+    if (
+        delivery_address is not None
+        and delivery_address.strip() != confirmation.delivery_address
+    ):
+        raise AppError(
+            code="DELIVERY_ADDRESS_CHANGED",
+            message="Delivery address changed after preview; please preview again",
+            status_code=409,
+        )
+
+    current_allergens = normalize_allergens(
+        user.allergens if isinstance(user.allergens, list) else []
+    )
+    if (
+        user.diet != confirmation.user_diet_snapshot
+        or current_allergens != confirmation.user_allergens_snapshot
+    ):
+        raise AppError(
+            code="PROFILE_CHANGED_AFTER_PREVIEW",
+            message="Dietary or allergen profile changed after preview; please preview again",
+            status_code=422,
+        )
+
     restaurant, rows, _, total_amount = await _load_and_validate_cart_contents(db, user)
 
     current_hash = compute_cart_hash(
@@ -280,15 +422,48 @@ async def place_order(
             status_code=409,
         )
 
-    if confirmation.requires_high_value_confirm and not confirm_high_value:
+    if (
+        confirmation.explicit_max_budget is not None
+        and total_amount > confirmation.explicit_max_budget
+    ):
         raise AppError(
-            code="HIGH_VALUE_CONFIRMATION_REQUIRED",
+            code="EXPLICIT_BUDGET_EXCEEDED",
             message=(
-                f"Orders above ₹{settings.high_value_order_threshold} require explicit "
-                "high-value confirmation (confirm_high_value=true)."
+                f"Order total (₹{total_amount}) exceeds explicit order budget "
+                f"limit of ₹{confirmation.explicit_max_budget}."
             ),
-            status_code=400,
+            status_code=422,
         )
+
+    if confirmation.requires_high_value_confirm:
+        challenge_verified = bool(
+            confirmation.high_value_confirmed
+            or (
+                confirm_high_value
+                and high_value_challenge_token
+                and confirmation.high_value_challenge_token
+                and secrets.compare_digest(
+                    high_value_challenge_token,
+                    confirmation.high_value_challenge_token,
+                )
+            )
+        )
+        if not challenge_verified:
+            raise AppError(
+                code="HIGH_VALUE_CHALLENGE_REQUIRED",
+                message=(
+                    f"Orders above ₹{settings.high_value_order_threshold} require completing "
+                    "the server-issued high-value confirmation challenge."
+                ),
+                status_code=400,
+                details={
+                    "requires_high_value_confirm": True,
+                    "high_value_threshold": settings.high_value_order_threshold,
+                },
+            )
+        if not confirmation.high_value_confirmed:
+            confirmation.high_value_confirmed = True
+            confirmation.high_value_confirmed_at = now
 
     eta = estimate_delivery_eta(
         restaurant_lat=restaurant.lat,
@@ -301,9 +476,6 @@ async def place_order(
     )
 
     confirmation.used_at = now
-    confirmation.high_value_confirmed = bool(
-        confirmation.requires_high_value_confirm and confirm_high_value
-    )
 
     order = Order(
         order_code=f"TG-{secrets.token_hex(4).upper()}",

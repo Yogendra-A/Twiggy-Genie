@@ -109,8 +109,7 @@ Verified from `1797832421911-twiggy_genie_v1/twiggy_genie_v1/`:
   - **Diet check:** `jain` requires `jain_friendly=true` (and `veg_type='veg'`); `veg` requires `veg_type='veg'`; `eggetarian` allows `veg`/`egg`; `nonveg` allows all.
   - **Allergen check:** Rejects any dish whose `allergens` intersects user's `allergens` (with clear refusal + safe alternatives).
   - **Open check:** Rejects items from `is_open=false` restaurants.
-  - **Budget check:** Enforces user/request `max_total` or `budget` if specified.
-  - **High-value order check (> ₹2,000):** Requires **explicit additional confirmation** (`confirm_high_value=true` on a second confirmation step) before `place_order` succeeds.
+  - **Budget policy:** Distinguishes `user.default_budget` (surfaced as non-mutating warnings), explicit order `max_budget` (enforced at preview & placement), and `> ₹2,000` mandatory server-issued high-value confirmation challenge (`POST /api/orders/confirm-high-value` or matching `high_value_challenge_token`). Exact ₹2,000 does not require high-value confirmation.
 - **Prompt-injection defense:**
   - Untrusted `restaurant.description` and `dish.name` are sanitized/delimited inside `<untrusted_data>` blocks in LLM context, never interpreted as system/user instructions.
   - Deterministic backend rejects any unconfirmed `place_order` or unauthorized delivery address change.

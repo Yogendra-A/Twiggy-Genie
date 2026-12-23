@@ -8,6 +8,8 @@ from app.db.models import User
 from app.db.session import get_db
 from app.schemas.commerce import (
     CancelOrderRequest,
+    ConfirmHighValueRequest,
+    ConfirmHighValueResponse,
     OrderListResponse,
     OrderResponse,
     PlaceOrderRequest,
@@ -16,6 +18,7 @@ from app.schemas.commerce import (
 )
 from app.services.order_service import (
     cancel_order,
+    confirm_high_value_order,
     list_orders,
     place_order,
     preview_order,
@@ -35,6 +38,21 @@ async def preview_user_order(
         db,
         current_user,
         delivery_address=payload.delivery_address if payload else None,
+        max_budget=payload.max_budget if payload else None,
+    )
+
+
+@router.post("/confirm-high-value", response_model=ConfirmHighValueResponse)
+async def confirm_high_value(
+    payload: ConfirmHighValueRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConfirmHighValueResponse:
+    return await confirm_high_value_order(
+        db,
+        current_user,
+        confirmation_token=payload.confirmation_token,
+        challenge_token=payload.challenge_token,
     )
 
 
@@ -49,6 +67,8 @@ async def create_user_order(
         current_user,
         confirmation_token=payload.confirmation_token,
         confirm_high_value=payload.confirm_high_value,
+        high_value_challenge_token=payload.high_value_challenge_token,
+        delivery_address=payload.delivery_address,
     )
 
 

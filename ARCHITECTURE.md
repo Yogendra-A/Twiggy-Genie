@@ -264,8 +264,9 @@ twiggy-genie/
 - `GET /api/restaurants` (filters: `city`, `cuisine`, `query`, `is_open`, `price_band`, `min_rating`, `max_eta`)
 - `GET /api/restaurants/{restaurant_id}/menu` (filters: `veg_type`, `jain_friendly`, `exclude_allergens`, `max_price`, `max_spice`)
 - `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/{item_id}`, `DELETE /api/cart/items/{item_id}`, `DELETE /api/cart`
-- `POST /api/orders/preview` → returns cart summary, ETA, `confirmation_token`, `requires_high_value_confirm`, `expires_at`
-- `POST /api/orders` → accepts `confirmation_token`, optional `confirm_high_value`
+- `POST /api/orders/preview` → returns cart summary, ETA, `confirmation_token`, `requires_high_value_confirm`, `high_value_challenge_token`, `explicit_max_budget`, `expires_at`
+- `POST /api/orders/confirm-high-value` → completes the server-issued high-value challenge for orders `> ₹2,000`
+- `POST /api/orders` → accepts `confirmation_token`, optional `confirm_high_value` + `high_value_challenge_token`, optional `delivery_address` (must match preview)
 - `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
 - `GET /api/orders/{order_id}/events` (SSE live order status stream)
 - `POST /api/chat/stream` (SSE streaming chat + tool traces)
@@ -300,14 +301,21 @@ class AgentState(TypedDict):
     tool_trace: list[dict]
 ```
 
-### Cart Confirmation State Machine
-- `EMPTY / DIRTY` → (`preview_order`) → `PREVIEWED` (generates `confirmation_token` bound to `SHA256(user_id + sorted_cart_items + total)` with 10-minute TTL).
-- Any cart mutation (`add_to_cart`, `update`, `remove`) → invalidates all active `PREVIEWED` tokens for that user.
+### Cart Confirmation State Machine & Lock Ordering
+- **Strict Lock Order (Deadlock Prevention):** Every mutation acquires row locks in the fixed order `Cart → OrderConfirmation → Order`.
+- `EMPTY / DIRTY` → (`preview_order`) → `PENDING` (generates `confirmation_token` bound to `SHA256(user_id + restaurant_id + sorted_cart_items)` plus `user_diet_snapshot`, `user_allergens_snapshot`, `delivery_address`, and `explicit_max_budget`, with 10-minute TTL).
+- Any cart mutation (`add_to_cart`, `update`, `remove`, `clear`, `replace_cart=true`) → invalidates all active `PENDING` tokens (`invalidated_at = now()`).
 - If `total_amount > 2000`:
-  - `PREVIEWED` (`requires_high_value_confirm = True`).
-  - `place_order` without `confirm_high_value=True` returns a deterministic `HIGH_VALUE_CONFIRMATION_REQUIRED` error (never places the order).
-  - User must explicitly confirm the >₹2,000 spend, after which `place_order(..., confirm_high_value=True)` succeeds and marks `used_at = now()`.
-- Single-use: Reusing a `confirmation_token` returns `409 Conflict / TOKEN_ALREADY_USED`.
+  - `preview_order` issues a cryptographically random `high_value_challenge_token`.
+  - `place_order` rejects `confirm_high_value=true` alone (`400 HIGH_VALUE_CHALLENGE_REQUIRED`); the caller must either complete `POST /api/orders/confirm-high-value` or supply the matching `high_value_challenge_token`.
+  - **Backend vs Agent Responsibility:** Backend enforces the cryptographic challenge transition bound to `(user, cart, amount)`; Phase 5's LangGraph agent must still obtain explicit user authorization before completing the challenge.
+- Single-use: `place_order` revalidates profile, address, budget, cart hash, availability, and eligibility, then consumes `used_at = now()` atomically with `Order` creation and cart clearing. Reusing a token returns `409 CONFIRMATION_ALREADY_USED`.
+
+### Guardrail Policy Matrix & Prompt-Injection Trust Boundaries
+- **Diet:** `veg` (`veg` only), `eggetarian` (`veg`/`egg`), `nonveg` (all), `jain` (`veg` + `jain_friendly=true`).
+- **Allergens:** Canonical alias normalization (`peanuts`/`groundnuts` → `peanut`, `milk`/`lactose` → `dairy`, `eggs` → `egg`, etc.); invalid/missing dish allergen metadata fails safely (`ALLERGEN_METADATA_INVALID`).
+- **Structured Error Codes:** `RESTAURANT_CLOSED`, `DIET_VIOLATION`, `JAIN_ELIGIBILITY_VIOLATION`, `ALLERGEN_VIOLATION`, `ALLERGEN_METADATA_INVALID`, `EXPLICIT_BUDGET_EXCEEDED`, `HIGH_VALUE_CHALLENGE_REQUIRED`, `INVALID_HIGH_VALUE_CHALLENGE`, `PROFILE_CHANGED_AFTER_PREVIEW`, `DELIVERY_ADDRESS_CHANGED`, `CONFIRMATION_INVALIDATED`, `CONFIRMATION_EXPIRED`, `CONFIRMATION_ALREADY_USED`.
+- **Prompt-Injection Boundaries:** `build_safe_llm_restaurant_view()` separates structured business fields from `untrusted_description_block` (`<untrusted_data source="restaurant_description" execute="never">` with angle brackets escaped). Backend tests verify structural isolation; full LLM-level injection resistance will be tested in Phase 5.
 
 ### Order Lifecycle State Machine
 ```

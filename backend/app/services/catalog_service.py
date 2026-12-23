@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.eta import estimate_delivery_eta
 from app.core.exceptions import AppError
-from app.core.guardrails import check_dish_eligibility
+from app.core.guardrails import check_dish_eligibility, normalize_allergens
 from app.db.models import Dish, Restaurant, User
 from app.schemas.commerce import (
     DishMenuItem,
@@ -27,7 +27,7 @@ def _diet_conditions(diet: str | None) -> list:
 
 
 def _allergen_conditions(allergens: list[str]) -> list:
-    cleaned = [a.strip().lower() for a in allergens if a.strip()]
+    cleaned = normalize_allergens(allergens)
     return [not_(Dish.allergens.contains([item])) for item in cleaned]
 
 
@@ -211,10 +211,8 @@ async def get_menu(
     if jain_friendly is not None:
         stmt = stmt.where(Dish.jain_friendly.is_(jain_friendly))
     if exclude_allergens:
-        for allergen in exclude_allergens:
-            cleaned = allergen.strip().lower()
-            if cleaned:
-                stmt = stmt.where(not_(Dish.allergens.contains([cleaned])))
+        for allergen in normalize_allergens(exclude_allergens):
+            stmt = stmt.where(not_(Dish.allergens.contains([allergen])))
     if max_price is not None:
         stmt = stmt.where(Dish.price <= max_price)
     if max_spice is not None:
@@ -242,7 +240,7 @@ async def get_menu(
                 price=dish.price,
                 veg_type=dish.veg_type,
                 jain_friendly=dish.jain_friendly,
-                allergens=list(dish.allergens),
+                allergens=list(dish.allergens) if isinstance(dish.allergens, list) else [],
                 spice_level=dish.spice_level,
                 prep_minutes=dish.prep_minutes,
                 rating=float(dish.rating),

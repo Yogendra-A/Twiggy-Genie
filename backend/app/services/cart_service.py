@@ -174,11 +174,22 @@ async def _load_and_validate_dish(
 
     eligibility = check_dish_eligibility(user=user, dish=dish, restaurant=restaurant)
     if not eligibility.eligible:
+        primary_code = (
+            eligibility.violations[0].code
+            if eligibility.violations
+            else "DIET_OR_ALLERGEN_VIOLATION"
+        )
         raise AppError(
-            code="DIET_OR_ALLERGEN_VIOLATION",
+            code=primary_code,
             message="; ".join(eligibility.reasons),
             status_code=422,
-            details={"reasons": eligibility.reasons},
+            details={
+                "reasons": eligibility.reasons,
+                "violations": [
+                    {"code": v.code, "message": v.message}
+                    for v in eligibility.violations
+                ],
+            },
         )
 
     return dish, restaurant
@@ -202,9 +213,14 @@ async def add_to_cart(
                 code="MIXED_RESTAURANT_CART",
                 message=(
                     f"Cart already contains items from restaurant '{cart.restaurant_id}'. "
-                    "Clear cart or set replace_cart=true to switch restaurants."
+                    "Explicit replacement approval (replace_cart=true) or clearing the cart is required."
                 ),
                 status_code=409,
+                details={
+                    "existing_restaurant_id": cart.restaurant_id,
+                    "new_restaurant_id": dish.restaurant_id,
+                    "requires_replacement_approval": True,
+                },
             )
         await db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
         cart.restaurant_id = dish.restaurant_id

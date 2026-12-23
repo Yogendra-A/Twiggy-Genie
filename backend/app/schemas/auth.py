@@ -4,18 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from app.core.guardrails import normalize_allergens
+
 DietType = Literal["veg", "nonveg", "jain", "eggetarian"]
-
-
-def _normalize_allergens(value: list[str]) -> list[str]:
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for item in value:
-        cleaned = item.strip().lower()
-        if cleaned and cleaned not in seen:
-            seen.add(cleaned)
-            normalized.append(cleaned)
-    return normalized
 
 
 class RegisterRequest(BaseModel):
@@ -46,7 +37,7 @@ class RegisterRequest(BaseModel):
     @field_validator("allergens")
     @classmethod
     def clean_allergens(cls, value: list[str]) -> list[str]:
-        return _normalize_allergens(value)
+        return normalize_allergens(value)
 
 
 class LoginRequest(BaseModel):
@@ -112,7 +103,7 @@ class ProfileUpdateRequest(BaseModel):
     def clean_optional_allergens(cls, value: list[str] | None) -> list[str] | None:
         if value is None:
             return None
-        return _normalize_allergens(value)
+        return normalize_allergens(value)
 
 
 class EvalTokenRequest(BaseModel):
@@ -134,7 +125,7 @@ class EvalTokenRequest(BaseModel):
     @field_validator("allergens")
     @classmethod
     def clean_allergens(cls, value: list[str]) -> list[str]:
-        return _normalize_allergens(value)
+        return normalize_allergens(value)
 
 
 class EvalTokenResponse(BaseModel):

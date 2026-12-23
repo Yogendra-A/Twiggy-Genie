@@ -117,6 +117,7 @@ class PreviewOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     delivery_address: str | None = Field(default=None, max_length=500)
+    max_budget: int | None = Field(default=None, gt=0)
 
 
 class PreviewOrderResponse(BaseModel):
@@ -128,8 +129,25 @@ class PreviewOrderResponse(BaseModel):
     total_amount: int
     estimated_eta: ETAInfo
     requires_high_value_confirm: bool
+    high_value_confirmed: bool
+    high_value_challenge_token: str | None
     high_value_threshold: int
+    explicit_max_budget: int | None
     budget_status: BudgetStatus
+    expires_at: datetime
+
+
+class ConfirmHighValueRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_token: str = Field(min_length=1, max_length=128)
+    challenge_token: str = Field(min_length=1, max_length=128)
+
+
+class ConfirmHighValueResponse(BaseModel):
+    confirmation_token: str
+    high_value_confirmed: bool
+    total_amount: int
     expires_at: datetime
 
 
@@ -138,6 +156,8 @@ class PlaceOrderRequest(BaseModel):
 
     confirmation_token: str = Field(min_length=1, max_length=128)
     confirm_high_value: bool = False
+    high_value_challenge_token: str | None = Field(default=None, max_length=128)
+    delivery_address: str | None = Field(default=None, max_length=500)
 
 
 class OrderItemSnapshot(BaseModel):
