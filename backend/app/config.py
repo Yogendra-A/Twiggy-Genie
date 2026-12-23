@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     eval_rate_limit_max_requests: int = 120
     eval_rate_limit_window_seconds: int = 60
 
+    delivery_speed_kmph: float = 20.0
+    confirmation_ttl_minutes: int = 10
+    high_value_order_threshold: int = 2000
+    max_cart_item_quantity: int = 20
+
+    order_stage_accepted_seconds: int = 5
+    order_stage_preparing_seconds: int = 15
+    order_stage_out_for_delivery_seconds: int = 30
+    order_stage_delivered_seconds: int = 45
+
     dataset_dir: str = str(DEFAULT_DATASET_DIR)
 
     @field_validator("cors_origins", mode="before")

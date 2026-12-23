@@ -263,10 +263,9 @@ twiggy-genie/
   - Response `200`: `{"token": "<bearer_token>"}`
 - `GET /api/restaurants` (filters: `city`, `cuisine`, `query`, `is_open`, `price_band`, `min_rating`, `max_eta`)
 - `GET /api/restaurants/{restaurant_id}/menu` (filters: `veg_type`, `jain_friendly`, `exclude_allergens`, `max_price`, `max_spice`)
-- `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/{dish_id}`, `DELETE /api/cart/items/{dish_id}`, `DELETE /api/cart`
+- `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/{item_id}`, `DELETE /api/cart/items/{item_id}`, `DELETE /api/cart`
 - `POST /api/orders/preview` → returns cart summary, ETA, `confirmation_token`, `requires_high_value_confirm`, `expires_at`
-- `POST /api/orders` → accepts `confirmation_token`, optional `high_value_confirmed`, `delivery_address`
-- `POST /api/orders/{order_id}/confirm-high-value` *(or second step in preview/confirm flow)*
+- `POST /api/orders` → accepts `confirmation_token`, optional `confirm_high_value`
 - `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
 - `GET /api/orders/{order_id}/events` (SSE live order status stream)
 - `POST /api/chat/stream` (SSE streaming chat + tool traces)
@@ -312,11 +311,11 @@ class AgentState(TypedDict):
 
 ### Order Lifecycle State Machine
 ```
-PLACED ──(5s)──▶ CONFIRMED ──(10s)──▶ PREPARING ──(15s)──▶ OUT_FOR_DELIVERY ──(15s)──▶ DELIVERED
+PLACED ──(5s)──▶ ACCEPTED ──(15s)──▶ PREPARING ──(30s)──▶ OUT_FOR_DELIVERY ──(45s)──▶ DELIVERED
    │                 │
-   └──▶ CANCELLED ◀──┘   (Allowed only in PLACED or CONFIRMED)
+   └──▶ CANCELLED ◀──┘   (Allowed only in PLACED or ACCEPTED)
 ```
-Simulated background progression emits `order_status_events` rows, streamed to clients via SSE.
+Elapsed-time progression is computed deterministically from `orders.created_at` in PostgreSQL and persisted via `order_status_events` with a unique `(order_id, status)` constraint so progression survives restarts and never duplicates or skips states.
 
 ---
 

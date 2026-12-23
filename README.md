@@ -6,6 +6,7 @@ Production-oriented AI food ordering application (India AI Open Round 2 — AI E
 
 - **Phase 0:** Discovery & Architecture Freeze (Complete)
 - **Phase 1:** Backend foundation, PostgreSQL schema & migrations, Argon2id + JWT authentication, `/api/eval/token`, health/readiness endpoints, and idempotent dataset seeding (Complete)
+- **Phase 2:** Shared commerce service layer, restaurant/dish search, Haversine ETA, deterministic diet/allergen guardrails, per-user cart, expiring single-use order confirmation (>₹2,000 double confirmation), and elapsed-time order lifecycle simulator (Complete)
 
 ## Prerequisites
 
@@ -61,6 +62,21 @@ docker compose exec backend pytest -v
 - `GET /api/profile` — Retrieve the authenticated user's profile
 - `PATCH /api/profile` — Update the authenticated user's profile
 - `POST /api/eval/token` — Create an isolated evaluation user and return `{"token": "<bearer_token>"}`
+
+## Phase 2 API Endpoints
+
+- `GET /api/restaurants` — Search & filter restaurants (city, query, cuisine, diet, allergens, rating, max_price, max_spice, max_eta, price_band, only_open)
+- `GET /api/restaurants/{restaurant_id}/menu` — Retrieve restaurant info and menu items with per-dish eligibility
+- `GET /api/cart` — View authenticated user's cart and budget status
+- `POST /api/cart/items` — Add item to cart (with diet/allergen/open/mixed-restaurant checks)
+- `PATCH /api/cart/items/{item_id}` — Update cart item quantity
+- `DELETE /api/cart/items/{item_id}` — Remove item from cart
+- `DELETE /api/cart` — Clear cart
+- `POST /api/orders/preview` — Preview order, compute ETA, and issue expiring single-use confirmation token
+- `POST /api/orders` — Place order atomically using confirmation token (requires `confirm_high_value=true` above ₹2,000)
+- `GET /api/orders` — List user's orders
+- `GET /api/orders/{order_id}` — Track order status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`)
+- `POST /api/orders/{order_id}/cancel` — Cancel order (`PLACED` or `ACCEPTED` only)
 
 ## Dataset Note
 

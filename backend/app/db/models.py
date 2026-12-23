@@ -233,6 +233,9 @@ class OrderConfirmation(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    invalidated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -328,6 +331,13 @@ class OrderItem(Base):
 
 class OrderStatusEvent(Base):
     __tablename__ = "order_status_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "order_id",
+            "status",
+            name="uq_order_status_events_order_status",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

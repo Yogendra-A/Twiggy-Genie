@@ -34,3 +34,4 @@ This document tracks AI-assisted engineering activities, verification steps, and
 |-------|------|-------|---------------|------------------------------|
 | Phase 0 | 2026-12-23 | Discovery & Architecture Freeze | Dataset inspection, schema design, planning docs | Verified against raw JSON/CSV files |
 | Phase 1 | 2026-12-23 | Backend Foundation, Auth, DB & Seeding | FastAPI app, SQLAlchemy 2.x models, Alembic migration, Argon2id/JWT auth, `/api/eval/token`, idempotent `seed.py`, Docker Compose, Pytest suite | Verified via Docker Compose, Alembic `upgrade head`, idempotent seeding (120/3,000), and Pytest against PostgreSQL |
+| Phase 2 | 2026-12-23 | Commerce Services, Guardrails, Carts & Order Lifecycle | `catalog_service`, `cart_service`, `order_service`, `eta.py`, `guardrails.py`, Alembic `0002`, REST routers, 10 new PostgreSQL tests | Verified on fresh disposable DB (`0001`->`0002`), idempotent seeding, 21/21 Pytest pass, and live API checks |
