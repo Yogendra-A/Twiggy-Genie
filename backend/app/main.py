@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.auth import router as auth_router
 from app.api.cart import router as cart_router
 from app.api.catalog import router as catalog_router
+from app.api.chat import router as chat_router
 from app.api.health import router as health_router
 from app.api.orders import router as orders_router
 from app.config import get_settings
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(catalog_router, prefix=settings.api_v1_prefix)
     app.include_router(cart_router, prefix=settings.api_v1_prefix)
     app.include_router(orders_router, prefix=settings.api_v1_prefix)
+    app.include_router(chat_router, prefix=settings.api_v1_prefix)
 
     # Mount Streamable HTTP MCP server at /mcp (with Bearer JWT auth middleware)
     mcp_app = MCPAuthMiddleware(mcp.streamable_http_app())

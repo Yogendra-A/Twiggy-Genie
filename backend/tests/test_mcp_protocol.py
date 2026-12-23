@@ -35,38 +35,9 @@ async def _mcp_session(base_url: str, token: str) -> AsyncIterator[ClientSession
                 yield session
 
 
-def _find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
 @pytest.fixture(scope="module")
-def mcp_server_url() -> Generator[str, None, None]:
-    port = _find_free_port()
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-
-    base_url = f"http://127.0.0.1:{port}"
-    deadline = time.monotonic() + 15.0
-    while time.monotonic() < deadline:
-        try:
-            r = httpx.get(f"{base_url}/health", timeout=1.0)
-            if r.status_code == 200:
-                break
-        except Exception:
-            time.sleep(0.1)
-    else:
-        server.should_exit = True
-        thread.join(timeout=5.0)
-        raise RuntimeError("Uvicorn test server failed to start")
-
-    yield base_url
-
-    server.should_exit = True
-    thread.join(timeout=5.0)
+def mcp_server_url(live_server_url: str) -> str:
+    return live_server_url
 
 
 async def _get_eval_token(

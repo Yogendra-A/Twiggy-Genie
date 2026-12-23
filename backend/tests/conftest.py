@@ -1,6 +1,9 @@
 import asyncio
+from collections.abc import AsyncGenerator, Generator
 import os
-from collections.abc import AsyncGenerator
+import socket
+import threading
+import time
 
 import httpx
 import pytest
@@ -12,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import NullPool
+import uvicorn
 
 from app.core.rate_limit import eval_rate_limiter
 from app.db.base import Base
@@ -80,3 +84,36 @@ async def client(db_engine: AsyncEngine) -> AsyncGenerator[httpx.AsyncClient, No
     ) as async_client:
         yield async_client
     app.dependency_overrides.clear()
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture(scope="session")
+def live_server_url() -> Generator[str, None, None]:
+    port = _find_free_port()
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        try:
+            r = httpx.get(f"{base_url}/health", timeout=1.0)
+            if r.status_code == 200:
+                break
+        except Exception:
+            time.sleep(0.1)
+    else:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        raise RuntimeError("Uvicorn test server failed to start")
+
+    yield base_url
+    server.should_exit = True
+    thread.join(timeout=5.0)

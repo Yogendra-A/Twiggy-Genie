@@ -9,6 +9,7 @@ Production-oriented AI food ordering application (India AI Open Round 2 — AI E
 - **Phase 2:** Shared commerce service layer, restaurant/dish search, Haversine ETA, deterministic diet/allergen guardrails, per-user cart, expiring single-use order confirmation (>₹2,000 double confirmation), and elapsed-time order lifecycle simulator (Complete)
 - **Phase 3:** Hardened guardrail policy matrix, allergen alias normalization & fail-safe metadata checks, explicit order budget enforcement, server-enforced >₹2,000 challenge state machine, consistent `Cart → OrderConfirmation → Order` lock ordering, prompt-injection trust boundaries, and evaluator city-only workflow compatibility (Complete)
 - **Phase 4:** Authenticated remote MCP server (`mcp==1.26.0`) using stateless Streamable HTTP at `/mcp`, Bearer JWT middleware, all 8 mandatory tools + 4 narrowly scoped multi-turn extensions (Complete)
+- **Phase 5:** Controlled LangGraph ordering agent (`langgraph==0.4.8`) with Gemini primary (`gemini-2.5-flash`) + Groq fallback (`openai/gpt-oss-120b`), authenticated internal MCP client, PostgreSQL conversation persistence, deterministic confirmation state machine, preference memory, SSE streaming, and per-turn instrumentation (Complete)
 
 ## Prerequisites
 
@@ -107,6 +108,16 @@ async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as hc
             await session.initialize()
             tools = await session.list_tools()
 ```
+
+## Conversational Agent & SSE Chat API (`/api/chat/*`)
+
+- `POST /api/chat/conversations` — Create a new persisted conversation
+- `GET /api/chat/conversations` — List authenticated user's conversations
+- `GET /api/chat/conversations/{conversation_id}` — Load conversation history, stage, and pending confirmation state
+- `POST /api/chat/conversations/{conversation_id}/messages` — Send a message (`stream=true` for SSE or `stream=false` for JSON)
+
+### SSE Event Contract
+`message_start`, `tool_call`, `tool_result`, `cart_updated`, `clarification_required`, `confirmation_required`, `order_placed`, `text_delta`, `usage`, `error`, `done`.
 
 ## Dataset Note
 

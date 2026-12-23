@@ -50,6 +50,23 @@ class Settings(BaseSettings):
     order_stage_out_for_delivery_seconds: int = 30
     order_stage_delivered_seconds: int = 45
 
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+
+    mcp_internal_url: str = "http://127.0.0.1:8000/mcp"
+    agent_max_iterations: int = 6
+    agent_max_tool_calls: int = 8
+    agent_timeout_seconds: float = 45.0
+    agent_model_retries: int = 2
+    agent_model_timeout_seconds: float = 20.0
+
+    gemini_input_cost_per_1m_usd: float | None = None
+    gemini_output_cost_per_1m_usd: float | None = None
+    groq_input_cost_per_1m_usd: float | None = None
+    groq_output_cost_per_1m_usd: float | None = None
+
     dataset_dir: str = str(DEFAULT_DATASET_DIR)
 
     @field_validator("cors_origins", mode="before")

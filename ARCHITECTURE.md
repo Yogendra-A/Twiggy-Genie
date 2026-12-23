@@ -291,18 +291,20 @@ Exact 8 required tool names with typed Pydantic inputs & structured outputs:
 
 ## 5. State Machines
 
-### Agent State (LangGraph)
-```python
-class AgentState(TypedDict):
-    messages: Annotated[list[BaseMessage], add_messages]
-    user_id: str
-    user_profile: dict          # diet, allergens, city, budget
-    user_preferences: dict      # memory from past orders
-    context_hints: dict         # time_of_day, weather
-    pending_confirmation_token: str | None
-    requires_high_value_confirm: bool
-    tool_trace: list[dict]
+### LangGraph Agent Workflow & Confirmation Enforcement
 ```
+START ──▶ resolve_context ──▶ interpret_intent
+                                 ├──(explicit approval & !high_value)──▶ execute_order_placement ──▶ generate_response ──▶ END
+                                 ├──(explicit approval & >₹2,000)──────▶ generate_response (AWAITING_HIGH_VALUE_CONFIRMATION)
+                                 ├──(tool calls)──▶ execute_mcp_tool ──▶ interpret_results
+                                 │                                         ├──(clarify)──▶ clarify ──▶ generate_response
+                                 │                                         ├──(preview)──▶ generate_response (AWAITING_ORDER_CONFIRMATION)
+                                 │                                         └──(continue)─▶ interpret_intent (bounded by AGENT_MAX_ITERATIONS)
+                                 └──(error)──▶ error_recovery ──▶ generate_response
+```
+- **Stages:** `BROWSING`, `CART_EDITING`, `AWAITING_CLARIFICATION`, `AWAITING_ORDER_CONFIRMATION`, `AWAITING_HIGH_VALUE_CONFIRMATION`, `ORDER_PLACED`.
+- **Provider Router:** `LLMRouter` invokes `gemini-2.5-flash` first with bounded retries (`AGENT_MODEL_RETRIES`), switching to Groq (`openai/gpt-oss-120b`) only on transient/availability failures.
+- **Cost & Usage:** Records `provider`, `model`, `wall_clock_latency_ms`, `llm_calls`, `mcp_tool_calls`, `input_tokens`, `output_tokens`, `estimated_cost_usd`, and `cost_status` (`free_tier` | `estimated` | `unavailable`).
 
 ### Cart Confirmation State Machine & Lock Ordering
 - **Strict Lock Order (Deadlock Prevention):** Every mutation acquires row locks in the fixed order `Cart → OrderConfirmation → Order`.

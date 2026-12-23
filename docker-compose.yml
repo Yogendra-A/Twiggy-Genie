@@ -32,6 +32,11 @@ services:
       EVAL_RATE_LIMIT_MAX_REQUESTS: ${EVAL_RATE_LIMIT_MAX_REQUESTS:-120}
       EVAL_RATE_LIMIT_WINDOW_SECONDS: ${EVAL_RATE_LIMIT_WINDOW_SECONDS:-60}
       DATASET_DIR: /app/dataset/twiggy_genie_v1
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      MCP_INTERNAL_URL: ${MCP_INTERNAL_URL:-http://127.0.0.1:8000/mcp}
     ports:
       - "8000:8000"
     volumes:
