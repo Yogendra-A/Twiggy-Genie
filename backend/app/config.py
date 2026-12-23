@@ -1,0 +1,55 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_DATASET_DIR = (
+    Path(__file__).resolve().parents[2]
+    / "1797832421911-twiggy_genie_v1"
+    / "twiggy_genie_v1"
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
+    app_name: str = "Twiggy Genie"
+    api_v1_prefix: str = "/api"
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://localhost:3000"]
+    )
+
+    database_url: str = (
+        "postgresql+asyncpg://twiggy:twiggy_dev_password@localhost:5432/twiggy_genie"
+    )
+
+    jwt_secret_key: str = "dev-only-insecure-secret-key-change-in-production-32chars"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 1440
+    eval_token_expire_minutes: int = 60
+
+    eval_rate_limit_max_requests: int = 120
+    eval_rate_limit_window_seconds: int = 60
+
+    dataset_dir: str = str(DEFAULT_DATASET_DIR)
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
+        if isinstance(value, str):
+            return [origin.strip() for origin in value.split(",") if origin.strip()]
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -33,3 +33,4 @@ This document tracks AI-assisted engineering activities, verification steps, and
 | Phase | Date | Scope | AI Assistance | Human/Automated Verification |
 |-------|------|-------|---------------|------------------------------|
 | Phase 0 | 2026-12-23 | Discovery & Architecture Freeze | Dataset inspection, schema design, planning docs | Verified against raw JSON/CSV files |
+| Phase 1 | 2026-12-23 | Backend Foundation, Auth, DB & Seeding | FastAPI app, SQLAlchemy 2.x models, Alembic migration, Argon2id/JWT auth, `/api/eval/token`, idempotent `seed.py`, Docker Compose, Pytest suite | Verified via Docker Compose, Alembic `upgrade head`, idempotent seeding (120/3,000), and Pytest against PostgreSQL |
