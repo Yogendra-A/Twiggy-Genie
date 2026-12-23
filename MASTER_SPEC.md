@@ -87,9 +87,9 @@ Verified from `1797832421911-twiggy_genie_v1/twiggy_genie_v1/`:
 - Simulated order lifecycle (`PLACED` → `CONFIRMED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`, plus `CANCELLED`) with SSE live tracking.
 
 ### M3: Authenticated Remote MCP Server (`/mcp`)
-- Official Python MCP SDK (`Streamable HTTP` transport mounted at `/mcp`).
-- Authenticated via `Authorization: Bearer <jwt>` header; strict user isolation.
-- Typed Pydantic inputs and outputs for the **8 exact required tool names**:
+- Official Python MCP SDK (`mcp==1.26.0`, stateless `Streamable HTTP` transport mounted at `/mcp`).
+- Authenticated via `Authorization: Bearer <jwt>` header using request-scoped `ContextVar` isolation.
+- Typed Pydantic inputs and structured outputs for the **8 exact required tool names** (plus 4 multi-turn extensions: `update_cart_item`, `remove_cart_item`, `clear_cart`, `confirm_high_value_order`):
   1. `search_restaurants`
   2. `get_menu`
   3. `add_to_cart`

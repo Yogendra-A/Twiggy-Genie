@@ -1,3 +1,5 @@
+from contextlib import AsyncExitStack, asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +17,15 @@ from app.core.exceptions import (
     unhandled_exception_handler,
     validation_exception_handler,
 )
+from app.mcp.auth import MCPAuthMiddleware
+from app.mcp.server import mcp
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(mcp.session_manager.run())
+        yield
 
 
 def create_app() -> FastAPI:
@@ -23,6 +34,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
+        lifespan=lifespan,
     )
 
     app.add_middleware(
@@ -43,6 +55,10 @@ def create_app() -> FastAPI:
     app.include_router(catalog_router, prefix=settings.api_v1_prefix)
     app.include_router(cart_router, prefix=settings.api_v1_prefix)
     app.include_router(orders_router, prefix=settings.api_v1_prefix)
+
+    # Mount Streamable HTTP MCP server at /mcp (with Bearer JWT auth middleware)
+    mcp_app = MCPAuthMiddleware(mcp.streamable_http_app())
+    app.mount("/", mcp_app)
 
     return app
 

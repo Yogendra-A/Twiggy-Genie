@@ -8,6 +8,7 @@ Production-oriented AI food ordering application (India AI Open Round 2 — AI E
 - **Phase 1:** Backend foundation, PostgreSQL schema & migrations, Argon2id + JWT authentication, `/api/eval/token`, health/readiness endpoints, and idempotent dataset seeding (Complete)
 - **Phase 2:** Shared commerce service layer, restaurant/dish search, Haversine ETA, deterministic diet/allergen guardrails, per-user cart, expiring single-use order confirmation (>₹2,000 double confirmation), and elapsed-time order lifecycle simulator (Complete)
 - **Phase 3:** Hardened guardrail policy matrix, allergen alias normalization & fail-safe metadata checks, explicit order budget enforcement, server-enforced >₹2,000 challenge state machine, consistent `Cart → OrderConfirmation → Order` lock ordering, prompt-injection trust boundaries, and evaluator city-only workflow compatibility (Complete)
+- **Phase 4:** Authenticated remote MCP server (`mcp==1.26.0`) using stateless Streamable HTTP at `/mcp`, Bearer JWT middleware, all 8 mandatory tools + 4 narrowly scoped multi-turn extensions (Complete)
 
 ## Prerequisites
 
@@ -79,6 +80,33 @@ docker compose exec backend pytest -v
 - `GET /api/orders` — List user's orders
 - `GET /api/orders/{order_id}` — Track order status (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`)
 - `POST /api/orders/{order_id}/cancel` — Cancel order (`PLACED` or `ACCEPTED` only)
+
+## Remote MCP Server (`/mcp`)
+
+- **Endpoint:** `http://localhost:8000/mcp` (Streamable HTTP, `stateless_http=True`, `json_response=True`, zero redirect)
+- **Authentication:** `Authorization: Bearer <token>` (works directly with tokens from `POST /api/eval/token` or `/api/auth/login`)
+- **Mandatory Tools (8):** `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order` (returns `confirmation_id`), `place_order` (accepts `confirmation_id`), `track_order`, `cancel_order`
+- **Multi-Turn Extension Tools (4):** `update_cart_item`, `remove_cart_item`, `clear_cart`, `confirm_high_value_order`
+
+### Connecting with MCP Inspector
+1. Obtain a bearer token:
+   ```bash
+   curl -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+   ```
+2. Launch Inspector (`npx @modelcontextprotocol/inspector`), select **Streamable HTTP**, set URL to `http://localhost:8000/mcp`, and add header `Authorization: Bearer <token>`.
+
+### Connecting with Official Python MCP SDK
+```python
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as hc:
+    async with streamable_http_client("http://localhost:8000/mcp", http_client=hc) as (r, w, _):
+        async with ClientSession(r, w) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+```
 
 ## Dataset Note
 

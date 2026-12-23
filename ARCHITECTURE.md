@@ -273,16 +273,19 @@ twiggy-genie/
 - `POST /api/voice/transcribe` (Whisper STT)
 - `POST /api/groups`, `GET /api/groups/{invite_token}`, `POST /api/groups/{invite_token}/items`, `POST /api/groups/{invite_token}/checkout`
 
-### MCP Endpoint: `/mcp` (Streamable HTTP, Bearer JWT Auth)
-Exact 8 required tool names with typed Pydantic inputs & outputs:
-1. `search_restaurants(city?, cuisine?, query?, only_open=True, max_price_band?, min_rating?, limit=10)`
-2. `get_menu(restaurant_id, respect_user_constraints=True, max_price?, max_spice?, query?)`
-3. `add_to_cart(dish_id, quantity=1, replace_cart=False)`
+### MCP Endpoint: `/mcp` (Stateless Streamable HTTP, Bearer JWT Auth)
+- Mounted directly via `FastMCP(..., stateless_http=True, json_response=True, streamable_http_path="/mcp")` wrapped in `MCPAuthMiddleware` (request-scoped `ContextVar[UUID]`; never stores user in global mutable state and never accepts `user_id` as a tool argument).
+- Lifespan managed in `FastAPI` via `mcp.session_manager.run()`.
+Exact 8 required tool names with typed Pydantic inputs & structured outputs:
+1. `search_restaurants(city?, query?, cuisine?, diet?, max_price?, max_spice?, min_rating?, max_eta?, price_band?, only_open=True, limit=10, offset=0)`
+2. `get_menu(restaurant_id, max_price?, max_spice?, query?, eligible_only=True)`
+3. `add_to_cart(dish_id, quantity=1, replace_cart=False, restaurant_id?)`
 4. `view_cart()`
-5. `preview_order(delivery_address?)` → returns `confirmation_token`, `total_amount`, `eta_minutes`, `requires_high_value_confirm`, `warnings`
-6. `place_order(confirmation_token, confirm_high_value=False)`
+5. `preview_order(delivery_address?, max_budget?)` → returns `confirmation_id`, `total_amount`, `estimated_eta`, `requires_high_value_confirm`, `high_value_challenge_token`, `expires_at`
+6. `place_order(confirmation_id, confirm_high_value=False, high_value_challenge_token?, delivery_address?)`
 7. `track_order(order_id)`
 8. `cancel_order(order_id, reason?)`
+- **Multi-turn extension tools:** `update_cart_item`, `remove_cart_item`, `clear_cart`, `confirm_high_value_order`.
 
 ---
 
