@@ -87,7 +87,6 @@ async def send_chat_message(
             status_code=401,
         )
     bearer_token = credentials.credentials
-    mcp_url = f"{str(request.base_url).rstrip('/')}/mcp"
 
     if not payload.stream:
         turn = await run_chat_turn(
@@ -97,7 +96,6 @@ async def send_chat_message(
             user_message=payload.message,
             bearer_token=bearer_token,
             action=payload.action,
-            mcp_url=mcp_url,
         )
         return JSONResponse(status_code=200, content=turn.model_dump(mode="json"))
 
@@ -125,7 +123,6 @@ async def send_chat_message(
                     user_message=payload.message,
                     bearer_token=bearer_token,
                     action=payload.action,
-                    mcp_url=mcp_url,
                     emit_event=_emit,
                 )
             await _emit("text_delta", {"delta": turn.assistant_response})

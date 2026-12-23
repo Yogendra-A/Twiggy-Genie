@@ -12,11 +12,11 @@ from app.db.models import Dish, Order, OrderItem, Restaurant, User, UserPreferen
 
 
 async def refresh_user_preferences(db: AsyncSession, user_id: UUID) -> dict[str, Any]:
-    """Derive preference memory strictly from completed (non-cancelled) past orders."""
+    """Derive preference memory strictly from delivered past orders."""
     orders = (
         await db.scalars(
             select(Order)
-            .where(Order.user_id == user_id, Order.status != "CANCELLED")
+            .where(Order.user_id == user_id, Order.status == "DELIVERED")
             .order_by(Order.created_at.desc())
         )
     ).all()

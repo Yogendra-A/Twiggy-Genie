@@ -1,11 +1,17 @@
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import datetime, timezone
+import json
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.config import get_settings
 from app.db.models import User
-from app.db.session import get_db
+from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.commerce import (
     CancelOrderRequest,
     ConfirmHighValueRequest,
@@ -101,4 +107,87 @@ async def cancel_user_order(
         current_user,
         order_id=order_id,
         reason=payload.reason if payload else None,
+    )
+
+
+def _sse_order_frame(event_type: str, data: dict, event_id: str | None = None) -> str:
+    prefix = f"id: {event_id}\n" if event_id else ""
+    return f"{prefix}event: {event_type}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+@router.get("/{order_id}/events")
+async def stream_order_events(
+    order_id: UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    initial_order = await track_order(db, current_user, order_id=order_id)
+    settings = get_settings()
+    thresholds = [
+        settings.order_stage_accepted_seconds,
+        settings.order_stage_preparing_seconds,
+        settings.order_stage_out_for_delivery_seconds,
+        settings.order_stage_delivered_seconds,
+    ]
+
+    async def _event_stream() -> AsyncIterator[str]:
+        last_seen_count = len(initial_order.status_events)
+        current_status = initial_order.status
+        yield _sse_order_frame(
+            "order_snapshot",
+            initial_order.model_dump(mode="json"),
+            event_id=f"{initial_order.id}:{current_status}",
+        )
+
+        if current_status in ("DELIVERED", "CANCELLED"):
+            yield _sse_order_frame("done", {"status": current_status})
+            return
+
+        while True:
+            if await request.is_disconnected():
+                break
+
+            elapsed = (datetime.now(timezone.utc) - initial_order.created_at).total_seconds()
+            next_waits = [t - elapsed for t in thresholds if t > elapsed]
+            sleep_for = min(1.0, max(0.2, min(next_waits))) if next_waits else 0.5
+            await asyncio.sleep(sleep_for)
+
+            if await request.is_disconnected():
+                break
+
+            async with AsyncSessionLocal() as poll_db:
+                user_row = await poll_db.get(User, current_user.id)
+                if user_row is None:
+                    break
+                updated = await track_order(poll_db, user_row, order_id=order_id)
+
+            if len(updated.status_events) > last_seen_count:
+                for ev in updated.status_events[last_seen_count:]:
+                    yield _sse_order_frame(
+                        "order_status",
+                        {
+                            "order_id": str(updated.id),
+                            "status": ev.status,
+                            "note": ev.note,
+                            "created_at": ev.created_at.isoformat(),
+                            "order": updated.model_dump(mode="json"),
+                        },
+                        event_id=f"{updated.id}:{ev.status}",
+                    )
+                last_seen_count = len(updated.status_events)
+
+            current_status = updated.status
+            if current_status in ("DELIVERED", "CANCELLED"):
+                yield _sse_order_frame("done", {"status": current_status})
+                break
+
+    return StreamingResponse(
+        _event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

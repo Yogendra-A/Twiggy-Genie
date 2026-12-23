@@ -367,3 +367,13 @@ async def test_order_lifecycle_progression_cancellation_and_authorization(
     track_cancelled = await client.get(f"/api/orders/{order2_id}", headers=headers_a)
     assert track_cancelled.status_code == 200
     assert track_cancelled.json()["status"] == "CANCELLED"
+
+    # SSE order tracking endpoint: unauthorized rejected, terminal order emits snapshot + done
+    unauth_sse = await client.get(f"/api/orders/{order1_id}/events", headers=headers_b)
+    assert unauth_sse.status_code == 403
+
+    sse_res = await client.get(f"/api/orders/{order1_id}/events", headers=headers_a)
+    assert sse_res.status_code == 200
+    assert "event: order_snapshot" in sse_res.text
+    assert "event: done" in sse_res.text
+    assert '"status": "DELIVERED"' in sse_res.text

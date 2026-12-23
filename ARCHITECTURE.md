@@ -328,7 +328,13 @@ PLACED ──(5s)──▶ ACCEPTED ──(15s)──▶ PREPARING ──(30s)�
    │                 │
    └──▶ CANCELLED ◀──┘   (Allowed only in PLACED or ACCEPTED)
 ```
-Elapsed-time progression is computed deterministically from `orders.created_at` in PostgreSQL and persisted via `order_status_events` with a unique `(order_id, status)` constraint so progression survives restarts and never duplicates or skips states.
+Elapsed-time progression is computed deterministically from `orders.created_at` in PostgreSQL and persisted via `order_status_events` with a unique `(order_id, status)` constraint so progression survives restarts and never duplicates or skips states. `GET /api/orders/{order_id}/events` streams `order_snapshot`, `order_status`, and `done` SSE events to the frontend and supports reconnect recovery.
+
+### Frontend Architecture (`frontend/`)
+- **Stack:** React 18, strict TypeScript, Vite, Tailwind CSS, React Router, Playwright.
+- **Transport:** Fetch-based SSE reader (`src/api/sse.ts`) parsing partial chunks and multiline frames for `/api/chat/conversations/{id}/messages` and `/api/orders/{id}/events`.
+- **Routes:** Public (`/`, `/login`, `/register`) and protected (`/app`, `/explore`, `/restaurants/:restaurantId`, `/orders`, `/orders/:orderId`, `/profile`, `/integrations`).
+- **Preference Memory:** `refresh_user_preferences` derives long-term favorite cuisines, dishes, and `last_order_id` strictly from `DELIVERED` orders.
 
 ---
 

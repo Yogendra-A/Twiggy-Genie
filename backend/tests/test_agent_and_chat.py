@@ -299,7 +299,20 @@ async def test_agent_discovery_clarification_multiturn_and_ordinary_confirmation
     assert t8.stage == "ORDER_PLACED"
     assert "placed!" in t8.assistant_response
 
-    # Preference memory derived from completed order
+    # Incomplete (PLACED) order must NOT establish long-term preference memory
+    prefs_before = await get_safe_preference_context(db_session, user)
+    assert prefs_before["favorite_cuisines"] == []
+    assert prefs_before["last_order_id"] is None
+
+    # Once delivered, preference memory is derived from the delivered order
+    from app.db.models import Order
+    from sqlalchemy import update as sa_update
+
+    await db_session.execute(
+        sa_update(Order).where(Order.user_id == user.id).values(status="DELIVERED")
+    )
+    await db_session.commit()
+
     prefs = await get_safe_preference_context(db_session, user)
     assert len(prefs["favorite_cuisines"]) >= 1
     assert prefs["last_order_id"] is not None

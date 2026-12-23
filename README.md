@@ -119,6 +119,37 @@ async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as hc
 ### SSE Event Contract
 `message_start`, `tool_call`, `tool_result`, `cart_updated`, `clarification_required`, `confirmation_required`, `order_placed`, `text_delta`, `usage`, `error`, `done`.
 
+## Live Order Tracking SSE (`/api/orders/{order_id}/events`)
+
+- **Endpoint:** `GET /api/orders/{order_id}/events` (authenticated via `Authorization: Bearer <token>`)
+- **Events:** `order_snapshot` (initial state on connect/reconnect), `order_status` (subsequent simulated lifecycle transitions), and `done` (when terminal `DELIVERED` or `CANCELLED` is reached).
+- Uses the database-backed elapsed-time simulator without busy polling and cleans up on client disconnect.
+
+## Frontend Setup (Phase 6)
+
+1. Install dependencies and run the development server:
+   ```bash
+   cd frontend
+   npm.cmd install
+   npm.cmd run dev
+   ```
+2. Run frontend unit tests, lint, build, and Playwright E2E suite:
+   ```bash
+   cd frontend
+   npm.cmd test
+   npm.cmd run lint
+   npm.cmd run build
+   npx.cmd playwright test
+   ```
+3. Routes: `/`, `/login`, `/register`, `/app`, `/explore`, `/restaurants/:restaurantId`, `/orders`, `/orders/:orderId`, `/profile`, `/integrations`.
+
+### Screenshots
+- [Landing Page (Desktop)](docs/screenshots/landing-desktop.png)
+- [Genie Workspace & High-Value Preview (Desktop)](docs/screenshots/genie-workspace-desktop.png)
+- [Genie Workspace (Tablet)](docs/screenshots/genie-workspace-tablet.png)
+- [Genie Workspace (Mobile)](docs/screenshots/genie-workspace-mobile.png)
+- [Live Order Tracking (Desktop)](docs/screenshots/order-tracking-desktop.png)
+
 ## Dataset Note
 
 The `1797832421911-twiggy_genie_v1/` directory contains the competition-supplied dataset (`India AI Open, Round 2`) preserved without modification for seeding and evaluation.
