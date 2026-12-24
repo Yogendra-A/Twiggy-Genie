@@ -346,7 +346,7 @@ export function GenieWorkspacePage() {
     text: string,
     action: ChatActionType | null = null
   ) => {
-    if (!activeConvId || !text.trim() || streaming) return;
+    if (!text.trim() || streaming) return;
 
     setError(null);
     setStreaming(true);
@@ -362,8 +362,16 @@ export function GenieWorkspacePage() {
     ]);
 
     try {
+      let targetConvId = activeConvId;
+      if (!targetConvId) {
+        const created = await apiClient.createConversation("New Order");
+        targetConvId = created.id;
+        setConversations((prev) => [created, ...prev]);
+        setActiveConvId(created.id);
+      }
+
       await apiClient.streamChatMessage(
-        activeConvId,
+        targetConvId,
         { message: text, action },
         (ev) => {
           if (ev.event === "tool_call") {
