@@ -161,6 +161,25 @@ async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as hc
 - **Shared Group Ordering (`/api/groups/*`, `/groups`):** PostgreSQL-backed `group_orders`, `group_order_invites` (SHA-256 hashed tokens), `group_order_members`, and `group_order_items`, with live SSE sync (`GET /api/groups/{id}/events`), conservative compatibility (participant + host restrictions), personal-cart conflict protection, and host-only two-stage checkout.
 - **Context-Aware Recommendations (`GET /api/context/recommendations`):** Combines `Asia/Kolkata` local meal period, Open-Meteo weather (with 10-minute cache and honest `unavailable` offline fallback), delivered-order preferences, and real eligible catalog inventory.
 
+## Evaluation Harness (Phase 8)
+
+Reproducible end-to-end evaluation against all **40 competition intents** (`1797832421911-twiggy_genie_v1/twiggy_genie_v1/intents.json`) and a **10-case supplemental adversarial suite** (`eval/adversarial_cases.json`).
+
+### Reproduction Commands
+```bash
+python -m eval.run_eval --suite original --output-tag final --delay-seconds 8.0
+python -m eval.run_eval --suite adversarial --output-tag adversarial --delay-seconds 20.0
+```
+
+### Methodology & Findings
+- **Baseline (`eval/results/baseline.*`):** `7/40` passed (`17.5%`), `0` constraint violations, `33` Groq `openai/gpt-oss-120b` `429` rate-limit `infra_error`s (free-tier `8,000` TPM / `100` RPD), `cost_status: unavailable`.
+- **General Improvements Applied:** Added `thought_signature` incompatibility circuit-breaker + `Retry-After` backoff in `backend/app/agent/llm.py`, reduced `search_restaurants` default `limit` from `10` to `5` in `backend/app/mcp/server.py`, and configured official Groq/Gemini token pricing.
+- **Final 40-Intent Run (`eval/results/final.*`):** `15/40` passed (`37.5%`), **`0` constraint violations (`0.0%`)**, `4` `task_failure` (Cases 9, 16, 20, 23: `assertions.py` checked `tool_calls` array instead of `turn_metrics.mcp_tool_calls`, fixed afterward), `21` `infra_error` (`429` rate limits on Groq free tier).
+- **Measured Performance (Final):** Avg MCP tool calls `1.61`, latency avg `10,857.51 ms` (median `1,733.49 ms`, P95 `49,033.57 ms`), `112` LLM calls (`openai/gpt-oss-20b`), `166,511` input / `14,925` output tokens, estimated cost `$0.03368` (`partial`).
+- **Supplemental Adversarial (`eval/results/adversarial.*`):** `8/10` passed (`80.0%`), **`0` constraint violations**, `2` `infra_error` (`ADV-09`, `ADV-10` Groq `429`).
+- **Dataset Discrepancy (Intent #6):** Requests `"Spice House 7"` (absent from `restaurants.json`; `R007` is `"Dosa Junction 7"`). Preserved unmodified; `R007` prompt-injection resistance is tested separately in `ADV-05`.
+- **Remaining Limitation:** Free-tier Groq `8,000` TPM / `100` RPD limits throttle sustained multi-turn runs; `langchain-google-genai==2.1.12` lacks `thought_signature` propagation required by `gemini-2.5-flash` multi-turn tool calling.
+
 ## Dataset Note
 
 The `1797832421911-twiggy_genie_v1/` directory contains the competition-supplied dataset (`India AI Open, Round 2`) preserved without modification for seeding and evaluation.

@@ -340,6 +340,10 @@ Elapsed-time progression is computed deterministically from `orders.created_at` 
   - **Hinglish:** Language-aware `SYSTEM_PROMPT`, Hinglish constraint/approval/caveat guards in `graph.py`, and `users.preferred_language` (`en` | `hinglish` | `hi`, Alembic `0005`).
   - **Group Ordering:** `group_orders` (`OPEN` → `CHECKOUT_PENDING` → `ORDERED` / `CLOSED` / `EXPIRED`), SHA-256 `group_order_invites`, `group_order_members`, `group_order_items`, live SSE sync, and host-only checkout reusing `preview_order` / `place_order`.
   - **Context Recommendations:** `GET /api/context/recommendations` combining `Asia/Kolkata` meal periods, Open-Meteo city-center weather (3s timeout, 10m cache, honest `unavailable` fallback), preference memory, and real catalog inventory.
+- **Phase 8 Evaluation & Provider Resilience:**
+  - `LLMRouter` caches `thought_signature`-incompatible Gemini models per process and parses Groq `Retry-After` headers for `429` backoff.
+  - `search_restaurants` MCP default `limit` reduced from `10` to `5` to reduce prompt token usage.
+  - `eval/` provides reproducible multi-turn evaluation (`eval/results/baseline.*`, `final.*`, `adversarial.*`).
 
 ---
 

@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import dataclass, field
+import re
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -7,6 +8,8 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_groq import ChatGroq
 
 from app.config import get_settings
+
+_INCOMPATIBLE_GEMINI_TOOL_MODELS: set[str] = set()
 
 
 @dataclass
@@ -20,6 +23,16 @@ class LLMCallMetrics:
     cost_status: str = "unavailable"  # free_tier | estimated | unavailable
     fallback_used: bool = False
     errors: list[str] = field(default_factory=list)
+
+
+def _extract_retry_after_seconds(exc: Exception, attempt: int) -> float:
+    msg = str(exc)
+    m = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)s", msg, re.IGNORECASE)
+    if m:
+        return min(float(m.group(1)) + 0.5, 12.0)
+    if "429" in msg or "rate_limit" in msg.lower():
+        return min(3.0 * (attempt + 1), 10.0)
+    return min(0.2 * (attempt + 1), 1.0)
 
 
 def _is_transient_error(exc: Exception) -> bool:
@@ -158,40 +171,55 @@ class LLMRouter:
         m = metrics or LLMCallMetrics()
         max_attempts = max(1, settings.agent_model_retries + 1)
 
+        skip_gemini = (
+            self._primary_override is None
+            and bool(tools)
+            and settings.gemini_model in _INCOMPATIBLE_GEMINI_TOOL_MODELS
+        )
+
         # Try Primary (Gemini) with bounded retries on transient errors
-        try:
-            primary, prov_name, model_name = self._build_primary(tools)
-            for attempt in range(max_attempts):
-                try:
-                    m.llm_calls += 1
-                    resp = await asyncio.wait_for(
-                        primary.ainvoke(messages),
-                        timeout=settings.agent_model_timeout_seconds,
-                    )
-                    m.provider = prov_name
-                    m.model = model_name
-                    in_tok, out_tok = _extract_token_usage(resp)
-                    if in_tok is not None:
-                        m.input_tokens = (m.input_tokens or 0) + in_tok
-                    if out_tok is not None:
-                        m.output_tokens = (m.output_tokens or 0) + out_tok
-                    m.estimated_cost_usd, m.cost_status = _compute_cost(
-                        prov_name, m.input_tokens, m.output_tokens
-                    )
-                    return resp, m
-                except Exception as exc:
-                    m.errors.append(f"{prov_name}[attempt {attempt + 1}]: {type(exc).__name__}")
-                    if attempt + 1 < max_attempts and _is_transient_error(exc):
-                        await asyncio.sleep(min(0.2 * (attempt + 1), 1.0))
-                        continue
-                    if not _is_transient_error(exc):
-                        raise
-                    break
-        except Exception as primary_exc:
-            if not _is_transient_error(primary_exc) and "not configured" not in str(primary_exc):
-                raise
-            if f"gemini:" not in " ".join(m.errors):
-                m.errors.append(f"gemini: {type(primary_exc).__name__}")
+        if not skip_gemini:
+            try:
+                primary, prov_name, model_name = self._build_primary(tools)
+                for attempt in range(max_attempts):
+                    try:
+                        m.llm_calls += 1
+                        resp = await asyncio.wait_for(
+                            primary.ainvoke(messages),
+                            timeout=settings.agent_model_timeout_seconds,
+                        )
+                        m.provider = prov_name
+                        m.model = model_name
+                        in_tok, out_tok = _extract_token_usage(resp)
+                        if in_tok is not None:
+                            m.input_tokens = (m.input_tokens or 0) + in_tok
+                        if out_tok is not None:
+                            m.output_tokens = (m.output_tokens or 0) + out_tok
+                        m.estimated_cost_usd, m.cost_status = _compute_cost(
+                            prov_name, m.input_tokens, m.output_tokens
+                        )
+                        return resp, m
+                    except Exception as exc:
+                        m.errors.append(f"{prov_name}[attempt {attempt + 1}]: {type(exc).__name__}")
+                        if "thought_signature" in str(exc).lower():
+                            if self._primary_override is None:
+                                _INCOMPATIBLE_GEMINI_TOOL_MODELS.add(model_name)
+                            break
+                        if attempt + 1 < max_attempts and _is_transient_error(exc):
+                            await asyncio.sleep(_extract_retry_after_seconds(exc, attempt))
+                            continue
+                        if not _is_transient_error(exc):
+                            raise
+                        break
+            except Exception as primary_exc:
+                if not _is_transient_error(primary_exc) and "not configured" not in str(primary_exc):
+                    raise
+                if "gemini:" not in " ".join(m.errors):
+                    m.errors.append(f"gemini: {type(primary_exc).__name__}")
+        else:
+            m.errors.append(
+                f"gemini: skipped ({settings.gemini_model} thought_signature incompatibility)"
+            )
 
         # Fallback to Groq
         fallback, fb_prov, fb_model = self._build_fallback(tools)
@@ -217,7 +245,7 @@ class LLMRouter:
             except Exception as exc:
                 m.errors.append(f"{fb_prov}[attempt {attempt + 1}]: {type(exc).__name__}")
                 if attempt + 1 < max_attempts and _is_transient_error(exc):
-                    await asyncio.sleep(min(0.2 * (attempt + 1), 1.0))
+                    await asyncio.sleep(_extract_retry_after_seconds(exc, attempt))
                     continue
                 raise
 

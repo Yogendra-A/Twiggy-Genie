@@ -119,7 +119,7 @@ async def search_restaurants(
     ] = True,
     limit: Annotated[
         int, Field(ge=1, le=50, description="Maximum results to return")
-    ] = 10,
+    ] = 5,
     offset: Annotated[int, Field(ge=0, description="Pagination offset")] = 0,
 ) -> MCPSearchRestaurantsOutput:
     try:
