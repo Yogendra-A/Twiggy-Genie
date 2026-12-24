@@ -39,8 +39,17 @@ _APPROVAL_EXACT = frozenset(
         "approve",
         "approved",
         "haan",
+        "ha",
         "haan karo",
         "haan order karo",
+        "haan confirm karo",
+        "haan order confirm karo",
+        "order confirm karo",
+        "theek hai confirm karo",
+        "kar do",
+        "order kar do",
+        "bhej do",
+        "pakka",
     }
 )
 _REJECTION_EXACT = frozenset(
@@ -56,7 +65,35 @@ _REJECTION_EXACT = frozenset(
         "do not",
         "no thanks",
         "nahi",
+        "na",
         "mat karo",
+        "rehne do",
+        "cancel karo",
+        "abhi nahi",
+        "ruko",
+    }
+)
+_MODIFICATION_OR_CAVEAT_MARKERS = frozenset(
+    {
+        "lekin",
+        "par",
+        "magar",
+        "but",
+        "however",
+        "pehle",
+        "before",
+        "change",
+        "badlo",
+        "hata",
+        "hatao",
+        "remove",
+        "swap",
+        "instead",
+        "kam",
+        "zyada",
+        "add",
+        "update",
+        "edit",
     }
 )
 
@@ -85,6 +122,9 @@ def _normalize_phrase(text: str) -> str:
 
 def _is_explicit_approval(text: str) -> bool:
     norm = _normalize_phrase(text)
+    tokens = set(norm.split())
+    if tokens & _MODIFICATION_OR_CAVEAT_MARKERS:
+        return False
     return norm in _APPROVAL_EXACT
 
 
@@ -97,10 +137,15 @@ def _extract_constraints(text: str, existing: dict[str, Any]) -> dict[str, Any]:
     updated = dict(existing)
     lower = text.lower()
 
-    budget_match = re.search(
-        r"(?:under|below|within|max(?:imum)?\s*budget(?:\s*of)?|budget(?:\s*is)?)\s*₹?\s*(\d+)",
-        lower,
-    ) or re.search(r"₹\s*(\d+)\s*(?:ke\s*andar|under|or\s*less)", lower)
+    budget_match = (
+        re.search(
+            r"(?:under|below|within|max(?:imum)?\s*budget(?:\s*of)?|budget(?:\s*is)?)\s*₹?\s*(\d+)",
+            lower,
+        )
+        or re.search(
+            r"₹?\s*(\d+)\s*(?:ke\s*andar|tak|se\s*kam|under|or\s*less)", lower
+        )
+    )
     if budget_match:
         val = int(budget_match.group(1))
         if val > 0:
@@ -108,13 +153,20 @@ def _extract_constraints(text: str, existing: dict[str, Any]) -> dict[str, Any]:
 
     eta_match = re.search(
         r"(?:within|under|in)\s*(\d+)\s*(?:min|mins|minutes)", lower
-    )
+    ) or re.search(r"(\d+)\s*(?:min|mins|minute|minutes)\s*(?:mein|ke\s*andar)", lower)
     if eta_match:
         val = int(eta_match.group(1))
         if val > 0:
             updated["max_eta"] = val
 
-    if "less spicy" in lower or "mild" in lower or "not spicy" in lower:
+    if (
+        "less spicy" in lower
+        or "mild" in lower
+        or "not spicy" in lower
+        or "kam spicy" in lower
+        or "kam teekha" in lower
+        or "zyada spicy nahi" in lower
+    ):
         updated["max_spice"] = 2
 
     return updated

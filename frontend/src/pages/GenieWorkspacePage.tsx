@@ -1,4 +1,14 @@
-import { History, Plus, Send, ShoppingBag, X } from "lucide-react";
+import {
+  History,
+  Mic,
+  Plus,
+  Send,
+  ShoppingBag,
+  Square,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -9,14 +19,17 @@ import {
 
 import { ApiError, apiClient } from "../api/client";
 import { CartPanel } from "../components/CartPanel";
+import { ContextualRecommendations } from "../components/ContextualRecommendations";
 import { OrderConfirmationCard } from "../components/OrderConfirmationCard";
 import { OrderTimeline } from "../components/OrderTimeline";
 import { SafeMarkdown } from "../components/SafeMarkdown";
 import { ToolTraceList, type LiveToolTrace } from "../components/ToolTraceList";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import type {
   CartResponse,
   ChatActionType,
+  ContextualRecommendationItem,
+  ContextualRecommendationsResponse,
   ConversationStage,
   ConversationSummary,
   OrderResponse,
@@ -32,9 +45,9 @@ interface UIMessage {
 
 const SUGGESTION_CHIPS = [
   "Find spicy vegetarian food under ₹300",
+  "Kuch spicy veg khana chahiye 300 ke andar",
   "Something without peanuts",
-  "Show my cart",
-  "Track my order",
+  "Mera order kahan hai?",
 ];
 
 export function GenieWorkspacePage() {
@@ -57,9 +70,170 @@ export function GenieWorkspacePage() {
   const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
+  // Bonus A: Voice input (MediaRecorder) & speech output (SpeechSynthesis)
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [speechLang, setSpeechLang] = useState<"en-IN" | "hi-IN">(
+    user?.preferred_language === "hi" || user?.preferred_language === "hinglish"
+      ? "hi-IN"
+      : "en-IN"
+  );
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const speechSupported =
+    typeof window !== "undefined" && "speechSynthesis" in window;
+
+  // Bonus D: Contextual recommendations
+  const [recommendations, setRecommendations] =
+    useState<ContextualRecommendationsResponse | null>(null);
+  const [recLoading, setRecLoading] = useState(false);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordCancelRef = useRef(false);
+  const recordSecondsRef = useRef(0);
+
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const userNearBottomRef = useRef(true);
   const orderStreamAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setRecLoading(true);
+    void apiClient
+      .getContextualRecommendations(4)
+      .then((res) => setRecommendations(res))
+      .catch(() => {})
+      .finally(() => setRecLoading(false));
+  }, [user?.city, user?.diet]);
+
+  const stopSpeech = useCallback(() => {
+    if (speechSupported) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
+  }, [speechSupported]);
+
+  const speakText = useCallback(
+    (msgId: string, text: string) => {
+      if (!speechSupported || !text.trim()) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = speechLang;
+      utterance.onend = () => setSpeakingMsgId(null);
+      utterance.onerror = () => setSpeakingMsgId(null);
+      setSpeakingMsgId(msgId);
+      window.speechSynthesis.speak(utterance);
+    },
+    [speechLang, speechSupported]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) window.clearInterval(recordTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      stopSpeech();
+    };
+  }, [stopSpeech]);
+
+  const startRecording = async () => {
+    setVoiceError(null);
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setVoiceError("Microphone recording is not supported in this browser.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recordCancelRef.current = false;
+      recordSecondsRef.current = 0;
+      setRecordSeconds(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        if (recordTimerRef.current) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        setRecording(false);
+        if (recordCancelRef.current) {
+          audioChunksRef.current = [];
+          return;
+        }
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || "audio/webm",
+        });
+        audioChunksRef.current = [];
+        if (blob.size === 0) {
+          setVoiceError("No audio captured. Please try again.");
+          return;
+        }
+        setTranscribing(true);
+        void apiClient
+          .transcribeVoice(
+            blob,
+            speechLang === "hi-IN" ? "hi" : undefined,
+            Math.max(1, recordSecondsRef.current)
+          )
+          .then((res) => {
+            setInput((prev) => (prev ? `${prev} ${res.text}` : res.text));
+          })
+          .catch((err) => {
+            setVoiceError(
+              err instanceof Error
+                ? err.message
+                : "Transcription failed. Please retry."
+            );
+          })
+          .finally(() => setTranscribing(false));
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+      recordTimerRef.current = window.setInterval(() => {
+        recordSecondsRef.current += 1;
+        setRecordSeconds(recordSecondsRef.current);
+      }, 1000);
+    } catch {
+      setVoiceError(
+        "Microphone permission denied or unavailable. Please allow mic access."
+      );
+    }
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      recordCancelRef.current = false;
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const cancelRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      recordCancelRef.current = true;
+      mediaRecorderRef.current.stop();
+    }
+    setRecording(false);
+    setRecordSeconds(0);
+  };
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
@@ -180,6 +354,7 @@ export function GenieWorkspacePage() {
 
     const userMsgId = `u-${Date.now()}`;
     const assistantMsgId = `a-${Date.now()}`;
+    let accumulatedAssistantText = "";
     setMessages((prev) => [
       ...prev,
       { id: userMsgId, role: "user", content: text },
@@ -270,6 +445,7 @@ export function GenieWorkspacePage() {
           } else if (ev.event === "text_delta") {
             const d = ev.data as { delta?: string };
             if (d.delta) {
+              accumulatedAssistantText += d.delta;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
@@ -291,6 +467,9 @@ export function GenieWorkspacePage() {
               ) {
                 setPendingConf(null);
               }
+            }
+            if (autoSpeak && accumulatedAssistantText.trim()) {
+              speakText(assistantMsgId, accumulatedAssistantText);
             }
           }
         }
@@ -444,30 +623,47 @@ export function GenieWorkspacePage() {
           className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6"
         >
           {messages.length === 0 && (
-            <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6 text-center shadow-sm">
-              <h1 className="text-lg font-bold text-ink">
-                What are you craving today?
-              </h1>
-              <p className="mt-1 text-xs text-muted">
-                Every suggestion is checked against your {user?.diet} profile
-                {user && user.allergens.length > 0
-                  ? ` and excludes ${user.allergens.join(", ")}`
-                  : ""}
-                .
-              </p>
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {SUGGESTION_CHIPS.map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    disabled={streaming}
-                    onClick={() => void sendMessage(chip)}
-                    className="rounded-full border border-line bg-cream px-3 py-1.5 text-xs font-medium text-ink hover:border-coral hover:text-coral"
-                  >
-                    {chip}
-                  </button>
-                ))}
+            <div className="mx-auto max-w-2xl space-y-4">
+              <div className="rounded-2xl border border-line bg-surface p-6 text-center shadow-sm">
+                <h1 className="text-lg font-bold text-ink">
+                  What are you craving today?
+                </h1>
+                <p className="mt-1 text-xs text-muted">
+                  Every suggestion is checked against your {user?.diet} profile
+                  {user && user.allergens.length > 0
+                    ? ` and excludes ${user.allergens.join(", ")}`
+                    : ""}
+                  .
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {SUGGESTION_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={streaming}
+                      onClick={() => void sendMessage(chip)}
+                      className="rounded-full border border-line bg-cream px-3 py-1.5 text-xs font-medium text-ink hover:border-coral hover:text-coral"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <ContextualRecommendations
+                data={recommendations}
+                loading={recLoading}
+                onSelectDish={(item: ContextualRecommendationItem) =>
+                  void handleCartMutation(() =>
+                    apiClient.addToCart({ dish_id: item.dish_id, quantity: 1 })
+                  )
+                }
+                onAskGenie={(item: ContextualRecommendationItem) =>
+                  void sendMessage(
+                    `Tell me about ${item.dish_name} from ${item.restaurant_name}`
+                  )
+                }
+              />
             </div>
           )}
 
@@ -496,6 +692,29 @@ export function GenieWorkspacePage() {
                     )}
                     {msg.traces && msg.traces.length > 0 && (
                       <ToolTraceList traces={msg.traces} />
+                    )}
+                    {msg.content && speechSupported && (
+                      <div className="mt-2 flex items-center gap-2 border-t border-line/60 pt-1.5">
+                        {speakingMsgId === msg.id ? (
+                          <button
+                            type="button"
+                            onClick={stopSpeech}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-coral hover:underline"
+                          >
+                            <VolumeX className="h-3.5 w-3.5" />
+                            Stop audio
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => speakText(msg.id, msg.content)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-ink"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                            Listen
+                          </button>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
@@ -553,7 +772,88 @@ export function GenieWorkspacePage() {
           onSubmit={handleSubmit}
           className="border-t border-line bg-surface p-3 sm:px-6"
         >
+          {(recording || transcribing || voiceError) && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-cream px-3 py-2 text-xs">
+              {recording ? (
+                <>
+                  <span className="flex items-center gap-2 font-medium text-coral">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-coral" />
+                    Recording… 0:{String(recordSeconds).padStart(2, "0")}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={stopRecording}
+                      className="inline-flex items-center gap-1 rounded-lg bg-coral px-2.5 py-1 font-medium text-white hover:bg-coral-hover"
+                    >
+                      <Square className="h-3 w-3" />
+                      Stop & transcribe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelRecording}
+                      className="rounded-lg border border-line bg-surface px-2.5 py-1 font-medium text-muted hover:text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : transcribing ? (
+                <span className="font-medium text-muted">
+                  Transcribing speech…
+                </span>
+              ) : (
+                <span className="font-medium text-red-700">{voiceError}</span>
+              )}
+            </div>
+          )}
+
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+            <div className="flex items-center gap-3">
+              {speechSupported ? (
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={autoSpeak}
+                    onChange={(e) => setAutoSpeak(e.target.checked)}
+                    className="rounded border-line"
+                  />
+                  <span>Auto-read replies</span>
+                </label>
+              ) : (
+                <span>Speech synthesis unavailable in this browser</span>
+              )}
+              <label className="inline-flex items-center gap-1">
+                <span>Voice:</span>
+                <select
+                  aria-label="Voice language"
+                  value={speechLang}
+                  onChange={(e) =>
+                    setSpeechLang(e.target.value as "en-IN" | "hi-IN")
+                  }
+                  className="rounded border border-line bg-cream px-1.5 py-0.5 text-[11px] text-ink"
+                >
+                  <option value="en-IN">English (IN)</option>
+                  <option value="hi-IN">Hindi / Hinglish</option>
+                </select>
+              </label>
+            </div>
+            {input && (
+              <span>Review transcript before sending</span>
+            )}
+          </div>
+
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={streaming || transcribing || recording}
+              onClick={() => void startRecording()}
+              aria-label="Record voice message"
+              title="Record voice message"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-cream text-ink hover:border-coral hover:text-coral disabled:opacity-50"
+            >
+              <Mic className="h-4 w-4" />
+            </button>
             <label htmlFor="chat-input" className="sr-only">
               Message Twiggy Genie
             </label>
@@ -563,7 +863,7 @@ export function GenieWorkspacePage() {
               value={input}
               disabled={streaming}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask for dishes, edit cart ('make it two'), or say 'order this'..."
+              placeholder="Ask in English or Hinglish, e.g. 'Isko do kar do'..."
               className="min-w-0 flex-1 rounded-xl border border-line bg-cream/60 px-4 py-2.5 text-sm text-ink disabled:opacity-50"
             />
             <button

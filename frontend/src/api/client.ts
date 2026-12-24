@@ -6,12 +6,19 @@ import type {
   ConfirmHighValueResponse,
   ConversationDetailResponse,
   ConversationSummary,
+  ContextualRecommendationsResponse,
   DietType,
+  GroupCheckoutPlaceResponse,
+  GroupCheckoutPreviewResponse,
+  GroupCreateResponse,
+  GroupOrderDetail,
+  LanguageType,
   OrderResponse,
   PreviewOrderResponse,
   RestaurantMenuResponse,
   RestaurantSearchResponse,
   UserProfile,
+  VoiceTranscribeResponse,
 } from "../types/api";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
@@ -137,6 +144,7 @@ export const apiClient = {
     diet?: DietType;
     allergens?: string[];
     default_budget?: number | null;
+    preferred_language?: LanguageType;
   }): Promise<UserProfile> {
     return request<UserProfile>("/api/profile", {
       method: "PATCH",
@@ -339,6 +347,206 @@ export const apiClient = {
     if (!response.ok || !response.body) {
       throw new ApiError(
         `Chat request failed (${response.status})`,
+        response.status
+      );
+    }
+    await consumeSSEStream(response.body, onEvent, signal);
+  },
+
+  async transcribeVoice(
+    file: Blob,
+    language?: string,
+    durationSeconds?: number
+  ): Promise<VoiceTranscribeResponse> {
+    const formData = new FormData();
+    formData.append("file", file, "recording.webm");
+    if (language) {
+      formData.append("language", language);
+    }
+    if (durationSeconds !== undefined) {
+      formData.append("duration_seconds", String(durationSeconds));
+    }
+    const headers = new Headers();
+    const token = tokenGetter();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    const response = await fetch(`${API_BASE}/api/voice/transcribe`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    if (response.status === 401) {
+      unauthorizedHandler?.();
+      throw new ApiError("Session expired", 401, "INVALID_TOKEN");
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const errObj = data?.error || data;
+      throw new ApiError(
+        errObj?.message || `Voice transcription failed (${response.status})`,
+        response.status,
+        errObj?.code
+      );
+    }
+    return data as VoiceTranscribeResponse;
+  },
+
+  getContextualRecommendations(
+    limit = 4
+  ): Promise<ContextualRecommendationsResponse> {
+    return request<ContextualRecommendationsResponse>(
+      `/api/context/recommendations?limit=${limit}`
+    );
+  },
+
+  listGroups(): Promise<{ items: GroupOrderDetail[] }> {
+    return request<{ items: GroupOrderDetail[] }>("/api/groups");
+  },
+
+  createGroup(payload: {
+    restaurant_id: string;
+    name?: string;
+    group_budget?: number | null;
+  }): Promise<GroupCreateResponse> {
+    return request<GroupCreateResponse>("/api/groups", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  joinGroup(inviteToken: string): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>("/api/groups/join", {
+      method: "POST",
+      body: JSON.stringify({ invite_token: inviteToken }),
+    });
+  },
+
+  getGroup(groupId: string): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>(
+      `/api/groups/${encodeURIComponent(groupId)}`
+    );
+  },
+
+  createGroupInvite(
+    groupId: string
+  ): Promise<{ invite_token: string; expires_at: string }> {
+    return request<{ invite_token: string; expires_at: string }>(
+      `/api/groups/${encodeURIComponent(groupId)}/invites`,
+      { method: "POST" }
+    );
+  },
+
+  revokeGroupInvites(groupId: string): Promise<{ revoked_count: number }> {
+    return request<{ revoked_count: number }>(
+      `/api/groups/${encodeURIComponent(groupId)}/invites/revoke`,
+      { method: "POST" }
+    );
+  },
+
+  closeGroup(groupId: string): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>(
+      `/api/groups/${encodeURIComponent(groupId)}/close`,
+      { method: "POST" }
+    );
+  },
+
+  addGroupItem(
+    groupId: string,
+    dishId: string,
+    quantity = 1
+  ): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>(
+      `/api/groups/${encodeURIComponent(groupId)}/items`,
+      {
+        method: "POST",
+        body: JSON.stringify({ dish_id: dishId, quantity }),
+      }
+    );
+  },
+
+  updateGroupItem(
+    groupId: string,
+    itemId: string,
+    quantity: number
+  ): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>(
+      `/api/groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ quantity }),
+      }
+    );
+  },
+
+  removeGroupItem(groupId: string, itemId: string): Promise<GroupOrderDetail> {
+    return request<GroupOrderDetail>(
+      `/api/groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+      { method: "DELETE" }
+    );
+  },
+
+  previewGroupCheckout(
+    groupId: string,
+    payload: {
+      replace_personal_cart?: boolean;
+      delivery_address?: string;
+      max_budget?: number;
+    }
+  ): Promise<GroupCheckoutPreviewResponse> {
+    return request<GroupCheckoutPreviewResponse>(
+      `/api/groups/${encodeURIComponent(groupId)}/checkout/preview`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  placeGroupCheckout(
+    groupId: string,
+    payload: {
+      expected_version: number;
+      confirmation_id: string;
+      confirm_high_value?: boolean;
+      high_value_challenge_token?: string | null;
+      delivery_address?: string;
+    }
+  ): Promise<GroupCheckoutPlaceResponse> {
+    return request<GroupCheckoutPlaceResponse>(
+      `/api/groups/${encodeURIComponent(groupId)}/checkout/place`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async streamGroupEvents(
+    groupId: string,
+    onEvent: (ev: ParsedSSEEvent) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const headers = new Headers();
+    const token = tokenGetter();
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    const response = await fetch(
+      `${API_BASE}/api/groups/${encodeURIComponent(groupId)}/events`,
+      {
+        method: "GET",
+        headers,
+        signal,
+      }
+    );
+    if (response.status === 401) {
+      unauthorizedHandler?.();
+      throw new ApiError("Session expired", 401, "INVALID_TOKEN");
+    }
+    if (!response.ok || !response.body) {
+      throw new ApiError(
+        `Group event stream failed (${response.status})`,
         response.status
       );
     }

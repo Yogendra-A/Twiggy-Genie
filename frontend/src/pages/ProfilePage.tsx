@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError, apiClient } from "../api/client";
-import { useAuth } from "../context/AuthContext";
-import type { DietType } from "../types/api";
+import { useAuth } from "../context/useAuth";
+import type { DietType, LanguageType } from "../types/api";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 const DIETS: { value: DietType; label: string }[] = [
@@ -29,6 +29,8 @@ export function ProfilePage() {
   const [diet, setDiet] = useState<DietType>("veg");
   const [allergens, setAllergens] = useState<string[]>([]);
   const [defaultBudget, setDefaultBudget] = useState("");
+  const [preferredLanguage, setPreferredLanguage] =
+    useState<LanguageType>("en");
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export function ProfilePage() {
     setDiet(user.diet);
     setAllergens(user.allergens);
     setDefaultBudget(user.default_budget ? String(user.default_budget) : "");
+    setPreferredLanguage(user.preferred_language ?? "en");
   }, [user]);
 
   const toggleAllergen = (item: string) => {
@@ -62,6 +65,7 @@ export function ProfilePage() {
         diet,
         allergens,
         default_budget: defaultBudget.trim() ? Number(defaultBudget) : null,
+        preferred_language: preferredLanguage,
       });
       await refreshProfile();
       setSavedMsg("Profile updated.");
@@ -193,6 +197,24 @@ export function ProfilePage() {
                 className="mt-1 w-full rounded-lg border border-line bg-cream/50 px-3 py-2 text-sm"
               />
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="prof-lang" className="block text-xs font-semibold text-ink">
+              Preferred assistant language
+            </label>
+            <select
+              id="prof-lang"
+              value={preferredLanguage}
+              onChange={(e) =>
+                setPreferredLanguage(e.target.value as LanguageType)
+              }
+              className="mt-1 w-full rounded-lg border border-line bg-cream/50 px-3 py-2 text-sm sm:w-64"
+            >
+              <option value="en">English</option>
+              <option value="hinglish">Hinglish (Hindi + English)</option>
+              <option value="hi">Hindi</option>
+            </select>
           </div>
 
           <fieldset>

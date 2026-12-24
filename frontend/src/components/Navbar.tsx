@@ -2,11 +2,12 @@ import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 
 const NAV_ITEMS = [
   { to: "/app", label: "Genie Chat" },
   { to: "/explore", label: "Explore" },
+  { to: "/groups", label: "Groups" },
   { to: "/orders", label: "Orders" },
   { to: "/profile", label: "Profile" },
   { to: "/integrations", label: "MCP" },

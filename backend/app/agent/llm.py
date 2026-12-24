@@ -39,6 +39,7 @@ def _is_transient_error(exc: Exception) -> bool:
         "serviceunavailable",
         "connection",
         "unavailable",
+        "thought_signature",
     )
     return any(m in name or m in msg for m in transient_markers)
 

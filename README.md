@@ -149,6 +149,17 @@ async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as hc
 - [Genie Workspace (Tablet)](docs/screenshots/genie-workspace-tablet.png)
 - [Genie Workspace (Mobile)](docs/screenshots/genie-workspace-mobile.png)
 - [Live Order Tracking (Desktop)](docs/screenshots/order-tracking-desktop.png)
+- [Bonus: Voice & Hinglish Genie Workspace (Desktop)](docs/screenshots/bonus-genie-hinglish-voice.png)
+- [Bonus: Voice & Hinglish Genie Workspace (Mobile)](docs/screenshots/bonus-genie-mobile.png)
+- [Bonus: Group Ordering Host View](docs/screenshots/bonus-group-host.png)
+- [Bonus: Group Ordering Participant View](docs/screenshots/bonus-group-participant.png)
+
+## Bonus Features (Phase 7)
+
+- **Voice Ordering (`POST /api/voice/transcribe`):** Browser `MediaRecorder` captures audio, validates MIME type + magic bytes + size/duration on the backend, transcribes via Groq Whisper (`whisper-large-v3-turbo`), and places the transcript into the editable composer for user review. Browser `speechSynthesis` reads only user-facing assistant text.
+- **Hinglish Support:** Understands Roman-script Hinglish and Hindi constraints (`300 ke andar`, `Isko do kar do`, `Haan, order confirm karo`), rejects ambiguous caveats (`haan, lekin pehle change karo`), and supports `preferred_language` (`en` | `hinglish` | `hi`).
+- **Shared Group Ordering (`/api/groups/*`, `/groups`):** PostgreSQL-backed `group_orders`, `group_order_invites` (SHA-256 hashed tokens), `group_order_members`, and `group_order_items`, with live SSE sync (`GET /api/groups/{id}/events`), conservative compatibility (participant + host restrictions), personal-cart conflict protection, and host-only two-stage checkout.
+- **Context-Aware Recommendations (`GET /api/context/recommendations`):** Combines `Asia/Kolkata` local meal period, Open-Meteo weather (with 10-minute cache and honest `unavailable` offline fallback), delivered-order preferences, and real eligible catalog inventory.
 
 ## Dataset Note
 

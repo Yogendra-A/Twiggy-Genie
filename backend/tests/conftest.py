@@ -95,7 +95,7 @@ def _find_free_port() -> int:
 @pytest.fixture(scope="session")
 def live_server_url() -> Generator[str, None, None]:
     port = _find_free_port()
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", ws="none")
     server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()

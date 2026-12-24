@@ -5,6 +5,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
 import { ExplorePage } from "./pages/ExplorePage";
 import { GenieWorkspacePage } from "./pages/GenieWorkspacePage";
+import { GroupOrdersPage } from "./pages/GroupOrdersPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -62,6 +63,30 @@ export function App() {
               element={
                 <ProtectedRoute>
                   <OrderDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/groups"
+              element={
+                <ProtectedRoute>
+                  <GroupOrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/groups/join"
+              element={
+                <ProtectedRoute>
+                  <GroupOrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/groups/:groupId"
+              element={
+                <ProtectedRoute>
+                  <GroupOrdersPage />
                 </ProtectedRoute>
               }
             />

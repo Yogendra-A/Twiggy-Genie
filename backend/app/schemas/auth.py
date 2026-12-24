@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from app.core.guardrails import normalize_allergens
 
 DietType = Literal["veg", "nonveg", "jain", "eggetarian"]
+LanguageType = Literal["en", "hinglish", "hi"]
 
 
 class RegisterRequest(BaseModel):
@@ -63,6 +64,7 @@ class ProfileResponse(BaseModel):
     allergens: list[str]
     city: str
     default_budget: int | None
+    preferred_language: LanguageType = "en"
     delivery_address: str | None
     lat: float | None
     lng: float | None
@@ -85,6 +87,7 @@ class ProfileUpdateRequest(BaseModel):
     diet: DietType | None = None
     allergens: list[str] | None = None
     default_budget: int | None = Field(default=None, gt=0)
+    preferred_language: LanguageType | None = None
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lng: float | None = Field(default=None, ge=-180.0, le=180.0)
 

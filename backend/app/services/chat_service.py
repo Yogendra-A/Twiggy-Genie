@@ -192,6 +192,7 @@ async def run_chat_turn(
             "diet": user.diet,
             "allergens": list(user.allergens) if isinstance(user.allergens, list) else [],
             "default_budget": user.default_budget,
+            "preferred_language": user.preferred_language,
         },
         "preference_memory": prefs,
         "messages": lc_messages,

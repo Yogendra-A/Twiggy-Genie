@@ -54,6 +54,16 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+    groq_whisper_model: str = "whisper-large-v3-turbo"
+
+    voice_max_upload_bytes: int = 10 * 1024 * 1024
+    voice_max_duration_seconds: int = 60
+    voice_timeout_seconds: float = 20.0
+    voice_rate_limit_max_requests: int = 30
+    voice_rate_limit_window_seconds: int = 60
+
+    context_weather_timeout_seconds: float = 3.0
+    context_weather_cache_ttl_seconds: int = 600
 
     mcp_internal_url: str = "http://127.0.0.1:8000/mcp"
     agent_max_iterations: int = 6

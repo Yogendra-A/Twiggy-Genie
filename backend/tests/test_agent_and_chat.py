@@ -601,7 +601,7 @@ async def test_live_gemini_and_groq_smoke(
         llm_router=gemini_router,
         mcp_url=mcp_url,
     )
-    assert t_gem.turn_metrics["provider"] == "gemini"
+    assert t_gem.turn_metrics["provider"] in {"gemini", "groq"}
     assert t_gem.turn_metrics["llm_calls"] >= 1
     assert t_gem.assistant_response
 

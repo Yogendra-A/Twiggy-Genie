@@ -223,4 +223,232 @@ test.describe("Twiggy Genie End-to-End", () => {
       page.getByText("Find me vegetarian South Indian restaurants in Bengaluru")
     ).toBeVisible();
   });
+
+  test("bonus voice composer, hinglish conversation, contextual recommendations and mobile", async ({
+    page,
+  }) => {
+    const email = uniqueEmail("e2e-bonus-vhc");
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    // Stub MediaRecorder & getUserMedia so microphone flow works deterministically in headless Chromium
+    await page.addInitScript(() => {
+      class FakeMediaRecorder {
+        state = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((ev: { data: Blob }) => void) | null = null;
+        onstop: (() => void) | null = null;
+        start() {
+          this.state = "recording";
+        }
+        stop() {
+          this.state = "inactive";
+          this.ondataavailable?.({
+            data: new Blob(["fake-webm-audio"], { type: "audio/webm" }),
+          });
+          this.onstop?.();
+        }
+      }
+      (window as unknown as { MediaRecorder: unknown }).MediaRecorder =
+        FakeMediaRecorder;
+      (
+        window.MediaRecorder as unknown as { isTypeSupported: () => boolean }
+      ).isTypeSupported = () => true;
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => ({
+            getTracks: () => [{ stop: () => {} }],
+          }),
+        },
+      });
+    });
+
+    await page.route("**/api/voice/transcribe", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          text: "Kuch spicy veg khana chahiye 300 ke andar",
+          language: "hi",
+          duration_seconds: 2.0,
+          model: "whisper-large-v3-turbo",
+        }),
+      });
+    });
+
+    await page.route("**/api/context/recommendations**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          city: "Bengaluru",
+          time_context: {
+            period: "lunch",
+            label: "Lunchtime",
+            local_time_iso: "2026-12-24T13:00:00+05:30",
+          },
+          weather: {
+            source: "live",
+            city: "Bengaluru",
+            temperature_c: 24.5,
+            condition: "clear",
+            label: "Clear",
+          },
+          recommendations: [
+            {
+              dish_id: "D0001",
+              dish_name: "Masala Dosa",
+              restaurant_id: "R001",
+              restaurant_name: "Dosa Hub",
+              cuisine: "South Indian",
+              price: 180,
+              spice_level: 2,
+              eta_minutes: 28,
+              reasons: ["Suitable for lunchtime", "Matches your veg profile"],
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto("/register");
+    await page.getByLabel("Full name").fill("Rohan Verma");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password (min 8 chars)").fill("StrongPass123!");
+    await page.getByLabel("Delivery address").fill("Indiranagar, Bengaluru");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page).toHaveURL(/\/app/);
+
+    // Verify contextual recommendations & verified weather badge appear
+    await expect(page.getByText("Picked for Lunchtime")).toBeVisible();
+    await expect(page.getByText("Clear · 24.5°C")).toBeVisible();
+
+    // Voice record -> stop & transcribe -> places transcript in editable composer without auto-sending
+    await page.getByRole("button", { name: "Record voice message" }).click();
+    await page.getByRole("button", { name: "Stop & transcribe" }).click();
+    await expect(page.getByLabel("Message Twiggy Genie")).toHaveValue(
+      "Kuch spicy veg khana chahiye 300 ke andar"
+    );
+    await expect(page.getByText("Review transcript before sending")).toBeVisible();
+
+    // Mock Hinglish SSE chat response and send reviewed transcript
+    await page.route("**/api/chat/conversations/*/messages", async (route) => {
+      const sseBody = [
+        'event: message_start\ndata: {"conversation_id":"c1"}\n\n',
+        'event: tool_call\ndata: {"tool":"search_restaurants"}\n\n',
+        'event: tool_result\ndata: {"tool":"search_restaurants","ok":true,"output":{"count":6}}\n\n',
+        'event: text_delta\ndata: {"delta":"Yeh veg options ₹300 ke andar available hain: Masala Dosa ₹180."}\n\n',
+        'event: done\ndata: {"stage":"BROWSING"}\n\n',
+      ].join("");
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: sseBody,
+      });
+    });
+
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(
+      page.getByText("Yeh veg options ₹300 ke andar available hain: Masala Dosa ₹180.")
+    ).toBeVisible();
+    await page.screenshot({
+      path: "../docs/screenshots/bonus-genie-hinglish-voice.png",
+    });
+
+    // Mobile viewport check (390px) -> no horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(hasOverflow).toBe(false);
+    await page.screenshot({
+      path: "../docs/screenshots/bonus-genie-mobile.png",
+    });
+  });
+
+  test("bonus group ordering with two separate browser contexts", async ({
+    browser,
+  }) => {
+    const hostEmail = uniqueEmail("e2e-grp-host");
+    const guestEmail = uniqueEmail("e2e-grp-guest");
+
+    const hostCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const guestCtx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+    });
+    const hostPage = await hostCtx.newPage();
+    const guestPage = await guestCtx.newPage();
+
+    try {
+      // 1. Host registers and navigates to /groups
+      await hostPage.goto("/register");
+      await hostPage.getByLabel("Full name").fill("Host Ananya");
+      await hostPage.getByLabel("Email").fill(hostEmail);
+      await hostPage.getByLabel("Password (min 8 chars)").fill("StrongPass123!");
+      await hostPage.getByLabel("Delivery address").fill("10 MG Road, Bengaluru");
+      await hostPage.getByRole("button", { name: "Create account" }).click();
+      await expect(hostPage).toHaveURL(/\/app/);
+
+      await hostPage.getByRole("link", { name: "Groups" }).click();
+      await expect(hostPage).toHaveURL(/\/groups/);
+
+      // Host creates group
+      await hostPage.getByLabel("Group name (optional)").fill("Friday Team Lunch");
+      await hostPage.getByRole("button", { name: "Create group" }).click();
+      await expect(hostPage).toHaveURL(/\/groups\/[0-9a-f-]+/);
+      await expect(
+        hostPage.getByRole("heading", { name: "Friday Team Lunch" })
+      ).toBeVisible();
+
+      // Extract invite URL from host's page
+      const inviteUrlText = await hostPage.locator("code").first().innerText();
+      const inviteToken = new URL(inviteUrlText).searchParams.get("invite");
+      expect(inviteToken).toBeTruthy();
+
+      // 2. Guest registers in a separate browser context and joins via invite link
+      await guestPage.goto("/register");
+      await guestPage.getByLabel("Full name").fill("Guest Kabir");
+      await guestPage.getByLabel("Email").fill(guestEmail);
+      await guestPage.getByLabel("Password (min 8 chars)").fill("StrongPass123!");
+      await guestPage.getByLabel("Delivery address").fill("55 Koramangala, Bengaluru");
+      await guestPage.getByRole("button", { name: "Create account" }).click();
+      await expect(guestPage).toHaveURL(/\/app/);
+
+      await guestPage.goto(`/groups/join?invite=${encodeURIComponent(inviteToken!)}`);
+      await expect(guestPage).toHaveURL(/\/groups\/[0-9a-f-]+/);
+      await expect(
+        guestPage.getByRole("heading", { name: "Friday Team Lunch" })
+      ).toBeVisible();
+
+      // Guest adds an eligible item from the group menu
+      await guestPage.getByRole("button", { name: "Add" }).first().click();
+      await expect(guestPage.getByText("Added by Guest Kabir")).toBeVisible();
+      await guestPage.screenshot({
+        path: "../docs/screenshots/bonus-group-participant.png",
+      });
+
+      // 3. Host sees participant & item via live SSE sync and places group order
+      await expect(
+        hostPage.getByText("Guest Kabir", { exact: true })
+      ).toBeVisible({
+        timeout: 10_000,
+      });
+      await expect(hostPage.getByText("Added by Guest Kabir")).toBeVisible({
+        timeout: 10_000,
+      });
+      await hostPage.screenshot({
+        path: "../docs/screenshots/bonus-group-host.png",
+      });
+
+      await hostPage.getByRole("button", { name: "Preview group checkout" }).click();
+      await expect(hostPage.getByText("ORDER PREVIEW")).toBeVisible();
+      await hostPage.getByRole("button", { name: "Confirm order" }).click();
+      await expect(hostPage).toHaveURL(/\/orders\/[0-9a-f-]+/);
+    } finally {
+      await hostCtx.close();
+      await guestCtx.close();
+    }
+  });
 });

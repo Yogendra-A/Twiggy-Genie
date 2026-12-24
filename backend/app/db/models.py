@@ -38,6 +38,10 @@ class User(Base):
             "default_budget IS NULL OR default_budget > 0",
             name="ck_users_default_budget_positive",
         ),
+        CheckConstraint(
+            "preferred_language IN ('en', 'hinglish', 'hi')",
+            name="ck_users_preferred_language",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -57,6 +61,9 @@ class User(Base):
     )
     city: Mapped[str] = mapped_column(String(64), nullable=False)
     default_budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    preferred_language: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="en", server_default=text("'en'")
+    )
     delivery_address: Mapped[str | None] = mapped_column(Text, nullable=True)
     lat: Mapped[float | None] = mapped_column(Double, nullable=True)
     lng: Mapped[float | None] = mapped_column(Double, nullable=True)
@@ -480,3 +487,213 @@ class UserPreference(Base):
         onupdate=utc_now,
         server_default=text("now()"),
     )
+
+
+class GroupOrder(Base):
+    __tablename__ = "group_orders"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('OPEN', 'CHECKOUT_PENDING', 'ORDERED', 'CLOSED', 'EXPIRED')",
+            name="ck_group_orders_status",
+        ),
+        CheckConstraint(
+            "group_budget IS NULL OR group_budget > 0",
+            name="ck_group_orders_budget_positive",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    host_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    restaurant_id: Mapped[str] = mapped_column(
+        String(16),
+        ForeignKey("restaurants.id", ondelete="RESTRICT"),
+        nullable=False,
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="OPEN", server_default=text("'OPEN'")
+    )
+    group_budget: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("orders.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("now()"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    members: Mapped[list["GroupOrderMember"]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+    items: Mapped[list["GroupOrderItem"]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+    invites: Mapped[list["GroupOrderInvite"]] = relationship(
+        back_populates="group_order", cascade="all, delete-orphan"
+    )
+
+
+class GroupOrderInvite(Base):
+    __tablename__ = "group_order_invites"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    group_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("group_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, nullable=False, index=True
+    )
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("now()"),
+    )
+
+    group_order: Mapped["GroupOrder"] = relationship(back_populates="invites")
+
+
+class GroupOrderMember(Base):
+    __tablename__ = "group_order_members"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_order_id",
+            "user_id",
+            name="uq_group_order_members_group_user",
+        ),
+        CheckConstraint(
+            "role IN ('host', 'participant')",
+            name="ck_group_order_members_role",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    group_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("group_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    diet_snapshot: Mapped[str] = mapped_column(String(16), nullable=False)
+    allergens_snapshot: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("now()"),
+    )
+
+    group_order: Mapped["GroupOrder"] = relationship(back_populates="members")
+
+
+class GroupOrderItem(Base):
+    __tablename__ = "group_order_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "group_order_id",
+            "user_id",
+            "dish_id",
+            name="uq_group_order_items_group_user_dish",
+        ),
+        CheckConstraint(
+            "quantity > 0",
+            name="ck_group_order_items_quantity_positive",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    group_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("group_orders.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("group_order_members.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    dish_id: Mapped[str] = mapped_column(
+        String(16),
+        ForeignKey("dishes.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_snapshot: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        server_default=text("now()"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utc_now,
+        onupdate=utc_now,
+        server_default=text("now()"),
+    )
+
+    group_order: Mapped["GroupOrder"] = relationship(back_populates="items")

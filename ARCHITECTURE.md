@@ -332,9 +332,14 @@ Elapsed-time progression is computed deterministically from `orders.created_at` 
 
 ### Frontend Architecture (`frontend/`)
 - **Stack:** React 18, strict TypeScript, Vite, Tailwind CSS, React Router, Playwright.
-- **Transport:** Fetch-based SSE reader (`src/api/sse.ts`) parsing partial chunks and multiline frames for `/api/chat/conversations/{id}/messages` and `/api/orders/{id}/events`.
-- **Routes:** Public (`/`, `/login`, `/register`) and protected (`/app`, `/explore`, `/restaurants/:restaurantId`, `/orders`, `/orders/:orderId`, `/profile`, `/integrations`).
+- **Transport:** Fetch-based SSE reader (`src/api/sse.ts`) parsing partial chunks and multiline frames for `/api/chat/conversations/{id}/messages`, `/api/orders/{id}/events`, and `/api/groups/{id}/events`.
+- **Routes:** Public (`/`, `/login`, `/register`) and protected (`/app`, `/explore`, `/restaurants/:restaurantId`, `/groups`, `/groups/join`, `/groups/:groupId`, `/orders`, `/orders/:orderId`, `/profile`, `/integrations`).
 - **Preference Memory:** `refresh_user_preferences` derives long-term favorite cuisines, dishes, and `last_order_id` strictly from `DELIVERED` orders.
+- **Phase 7 Bonus Extensions:**
+  - **Voice:** `POST /api/voice/transcribe` (magic-byte + MIME + size/duration validated Groq `whisper-large-v3-turbo`) + browser `MediaRecorder` / `speechSynthesis` without auto-ordering.
+  - **Hinglish:** Language-aware `SYSTEM_PROMPT`, Hinglish constraint/approval/caveat guards in `graph.py`, and `users.preferred_language` (`en` | `hinglish` | `hi`, Alembic `0005`).
+  - **Group Ordering:** `group_orders` (`OPEN` → `CHECKOUT_PENDING` → `ORDERED` / `CLOSED` / `EXPIRED`), SHA-256 `group_order_invites`, `group_order_members`, `group_order_items`, live SSE sync, and host-only checkout reusing `preview_order` / `place_order`.
+  - **Context Recommendations:** `GET /api/context/recommendations` combining `Asia/Kolkata` meal periods, Open-Meteo city-center weather (3s timeout, 10m cache, honest `unavailable` fallback), preference memory, and real catalog inventory.
 
 ---
 

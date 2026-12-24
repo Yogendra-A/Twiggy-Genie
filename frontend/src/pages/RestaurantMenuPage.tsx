@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiClient } from "../api/client";
 import { CartPanel } from "../components/CartPanel";
 import { OrderConfirmationCard } from "../components/OrderConfirmationCard";
-import { useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/useAuth";
 import type {
   CartResponse,
   PreviewOrderResponse,

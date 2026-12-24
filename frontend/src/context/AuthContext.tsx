@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useState,
   type ReactNode,
@@ -9,20 +7,9 @@ import {
 
 import { apiClient, configureApiAuth } from "../api/client";
 import type { UserProfile } from "../types/api";
+import { AuthContext } from "./useAuth";
 
 const TOKEN_STORAGE_KEY = "twiggy_genie_bearer_token";
-
-interface AuthContextValue {
-  token: string | null;
-  user: UserProfile | null;
-  loading: boolean;
-  sessionExpired: boolean;
-  setSession: (token: string, user: UserProfile) => void;
-  refreshProfile: () => Promise<void>;
-  logout: () => void;
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(() =>
@@ -94,12 +81,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used within AuthProvider");
-  }
-  return ctx;
 }

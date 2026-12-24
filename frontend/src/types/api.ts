@@ -1,4 +1,5 @@
 export type DietType = "veg" | "nonveg" | "jain" | "eggetarian";
+export type LanguageType = "en" | "hinglish" | "hi";
 
 export type OrderStatus =
   | "PLACED"
@@ -31,6 +32,7 @@ export interface UserProfile {
   allergens: string[];
   city: string;
   default_budget: number | null;
+  preferred_language?: LanguageType;
   delivery_address: string | null;
   lat: number | null;
   lng: number | null;
@@ -238,4 +240,113 @@ export interface BonusExtensionRegistry {
   hinglishExamplesEnabled: boolean;
   groupOrderingEnabled: boolean;
   contextRecommendationsEnabled: boolean;
+}
+
+export interface VoiceTranscribeResponse {
+  text: string;
+  language: string | null;
+  duration_seconds: number | null;
+  model: string;
+}
+
+export interface ContextWeatherInfo {
+  source: "live" | "cached" | "unavailable";
+  city: string;
+  temperature_c: number | null;
+  weather_code?: number | null;
+  condition: string | null;
+  label: string | null;
+}
+
+export interface ContextualRecommendationItem {
+  dish_id: string;
+  dish_name: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  price: number;
+  spice_level: number;
+  eta_minutes: number;
+  reasons: string[];
+}
+
+export interface ContextualRecommendationsResponse {
+  city: string;
+  time_context: {
+    period: string;
+    label: string;
+    local_time_iso: string;
+  };
+  weather: ContextWeatherInfo;
+  recommendations: ContextualRecommendationItem[];
+}
+
+export type GroupOrderStatus =
+  | "OPEN"
+  | "CHECKOUT_PENDING"
+  | "ORDERED"
+  | "CLOSED"
+  | "EXPIRED";
+
+export interface GroupOrderMemberInfo {
+  id: string;
+  display_name: string;
+  role: "host" | "participant";
+  diet: DietType;
+  allergens: string[];
+  contribution_amount: number;
+  is_me: boolean;
+}
+
+export interface GroupOrderItemInfo {
+  id: string;
+  dish_id: string;
+  dish_name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  member_id: string;
+  member_name: string;
+  is_mine: boolean;
+}
+
+export interface GroupOrderDetail {
+  id: string;
+  name: string;
+  status: GroupOrderStatus;
+  version: number;
+  is_host: boolean;
+  restaurant: {
+    id: string;
+    name: string;
+    city: string;
+    cuisine: string;
+    is_open: boolean;
+  } | null;
+  group_budget: number | null;
+  subtotal: number;
+  budget_exceeded: boolean;
+  order_id: string | null;
+  expires_at: string;
+  compatibility_note: string;
+  active_invite_count: number;
+  members: GroupOrderMemberInfo[];
+  items: GroupOrderItemInfo[];
+}
+
+export interface GroupCreateResponse {
+  group: GroupOrderDetail;
+  invite_token: string;
+}
+
+export interface GroupCheckoutPreviewResponse {
+  group_id: string;
+  group_version: number;
+  preview: PreviewOrderResponse;
+}
+
+export interface GroupCheckoutPlaceResponse {
+  group_id: string;
+  group_status: GroupOrderStatus;
+  order: OrderResponse;
 }
