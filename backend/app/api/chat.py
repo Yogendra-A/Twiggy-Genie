@@ -146,6 +146,9 @@ async def send_chat_message(
         except AppError as exc:
             await _emit("error", {"code": exc.code, "message": exc.message})
         except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception("Unhandled chat execution error")
             await _emit(
                 "error",
                 {"code": "CHAT_EXECUTION_ERROR", "message": "Failed to process message"},

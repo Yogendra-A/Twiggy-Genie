@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -68,7 +69,9 @@ class Settings(BaseSettings):
     context_weather_timeout_seconds: float = 3.0
     context_weather_cache_ttl_seconds: int = 600
 
-    mcp_internal_url: str = "http://127.0.0.1:8000/mcp"
+    mcp_internal_url: str = Field(
+        default_factory=lambda: f"http://127.0.0.1:{os.getenv('PORT', '8000').strip() or '8000'}/mcp"
+    )
     agent_max_iterations: int = 6
     agent_max_tool_calls: int = 8
     agent_timeout_seconds: float = 45.0

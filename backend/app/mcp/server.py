@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -5,6 +6,7 @@ from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
 from sqlalchemy import select
@@ -46,6 +48,24 @@ from app.services.order_service import (
     track_order as svc_track_order,
 )
 
+def _build_transport_security() -> TransportSecuritySettings:
+    allowed_hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"]
+    render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+    if render_host:
+        allowed_hosts.extend([render_host, f"{render_host}:*"])
+    for host in os.getenv("MCP_ALLOWED_HOSTS", "").split(","):
+        cleaned = host.strip()
+        if cleaned:
+            allowed_hosts.append(cleaned)
+    enable_protection = bool(
+        render_host or os.getenv("ENVIRONMENT", "development") != "production"
+    )
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=enable_protection,
+        allowed_hosts=allowed_hosts,
+    )
+
+
 mcp = FastMCP(
     name="Twiggy Genie",
     instructions=(
@@ -56,6 +76,7 @@ mcp = FastMCP(
     stateless_http=True,
     json_response=True,
     streamable_http_path="/mcp",
+    transport_security=_build_transport_security(),
 )
 
 
