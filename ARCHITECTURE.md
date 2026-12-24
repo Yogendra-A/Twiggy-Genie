@@ -344,9 +344,10 @@ Elapsed-time progression is computed deterministically from `orders.created_at` 
   - `_NativeGeminiChatModel` (`google-genai==1.75.0`) preserves provider-returned `thought_signature` and `function_call` parts via `_gemini_raw_parts` across multi-turn tool execution without synthesizing signatures.
   - `LLMRouter` enforces quota-aware cooldowns (`600s` on daily RPD/TPD exhaustion, `20s` on transient errors) and `Retry-After` jittered exponential backoff.
   - Compact `build_context_summary` + `history_rows[-8:]` + `"dessert"` category expansion in `catalog_service.py`.
-- **Phase 9 Production Readiness:**
+- **Phase 9 Production Readiness & Live Deployment:**
   - Multi-stage `backend/Dockerfile` + `backend/.dockerignore` (removes build compilers from runtime image), `render.yaml`, `frontend/vercel.json`, and `.github/workflows/ci.yml`.
-  - Production `Settings` validator rejects placeholder `JWT_SECRET_KEY` or wildcard `CORS_ORIGINS`; `normalize_database_url` handles `postgres://`/`postgresql://` and `sslmode=require` → `ssl=require`; `chat_rate_limiter` protects `/api/chat/*`.
+  - Production `Settings` validator rejects placeholder `JWT_SECRET_KEY` or wildcard `CORS_ORIGINS`; `normalize_database_url` handles `postgres://`/`postgresql://`, strips `channel_binding`, and maps `sslmode` → `ssl`; `parse_cors_origins` strips trailing slashes; `mcp_internal_url` derives the runtime `PORT` (`http://127.0.0.1:${PORT:-8000}/mcp`); `FastMCP` `TransportSecuritySettings` permits `RENDER_EXTERNAL_HOSTNAME`; `chat_rate_limiter` protects `/api/chat/*`.
+  - Live deployment verified on Vercel (`https://twiggy-genie-one-sand.vercel.app`), Render (`https://twiggy-genie-xq4l.onrender.com`), and Neon (`120` restaurants, `3,000` dishes).
 
 ---
 

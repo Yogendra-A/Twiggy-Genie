@@ -181,9 +181,28 @@ python -m eval.run_eval --suite adversarial --output-tag adversarial --delay-sec
 - **Remaining Limitation:** Free-tier Groq `8,000` TPM / `100` RPD limits throttle sustained multi-turn runs; `langchain-google-genai==2.1.12` lacks `thought_signature` propagation required by `gemini-2.5-flash` multi-turn tool calling.
 - **Phase 8B Corrective Updates:** Replaced `langchain-google-genai` tool-call wrapper with a native `google-genai==1.75.0` adapter (`_NativeGeminiChatModel` in `backend/app/agent/llm.py`) preserving provider `thought_signature` parts verbatim; added quota-aware provider cooldowns (`600s` for daily RPD/TPD, `20s` for transient 429s) + `Retry-After` jittered backoff; added compact `build_context_summary`, `history_rows[-8:]`, `"dessert"` query expansion in `catalog_service.py`, and resumable `eval/run_eval.py` (`--resume`, `--retry-infra`, `final_8b.*`). Live Gemini 2.5 Flash passed 3-turn cart-edit + confirmation (`Order TG-4CA6AC7D`), and `final_8b` stopped safely on Case 4 when free-tier daily quotas were exhausted (`2/4` passed, `0` violations, `1` `infra_error`).
 
+## Live Production Deployment (Phase 9B)
+
+- **Frontend (Vercel):** https://twiggy-genie-one-sand.vercel.app
+- **Backend API & Docs (Render):** https://twiggy-genie-xq4l.onrender.com (`/health`, `/ready`, `/docs`)
+- **Public MCP Endpoint (Streamable HTTP):** https://twiggy-genie-xq4l.onrender.com/mcp
+- **Database (Neon PostgreSQL):** Seeded idempotently with **120 restaurants** and **3,000 dishes** (`alembic_version`: `0005_phase7_bonus_features`).
+
+### Reviewer Login & Evaluation Token Instructions
+- **Web App:** Open https://twiggy-genie-one-sand.vercel.app/register in an incognito browser to create a reviewer account with your preferred city, diet, allergens, and default budget, then use `/app`, `/explore`, `/groups`, `/orders`, and `/profile`.
+- **Evaluator Bearer Token (for `/mcp` & API):**
+  ```bash
+  curl -X POST https://twiggy-genie-xq4l.onrender.com/api/eval/token \
+    -H "Content-Type: application/json" \
+    -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+  ```
+- **Known Limitations:**
+  - **Cold Starts:** Render free tier spins down after 15 minutes of inactivity (~50–60s cold-start delay on the first request after idle); Neon scales to zero after 5 minutes.
+  - **Provider Quotas:** Free-tier Gemini (`gemini-2.5-flash`, 20 RPD) and Groq (`openai/gpt-oss-120b` / `openai/gpt-oss-20b`) rate limits restrict full 40-intent live evaluation runs without higher/paid quota.
+
 ## Deployment & CI (Phase 9)
 
-- **Hosting Stack:** Vercel (static Vite SPA via `frontend/vercel.json`) + Render (Docker backend + `/mcp` via `render.yaml`) + Neon (PostgreSQL 16).
+- **Hosting Stack:** Vercel (static Vite SPA via `frontend/vercel.json`) + Render (Docker backend + `/mcp` via `render.yaml`) + Neon (PostgreSQL 18).
 - **Instructions:** See [DEPLOYMENT.md](DEPLOYMENT.md) for step-by-step Neon, Render, Vercel, CORS, `/mcp`, HTTPS SSE, and keep-alive instructions.
 - **CI/CD:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs deterministic PostgreSQL migrations, idempotent seeding, backend/MCP Pytest, frontend Vitest, ESLint, TypeScript, and Vite production build on push/PR, with a manual `workflow_dispatch` job for secret-gated live-model smoke tests.
 

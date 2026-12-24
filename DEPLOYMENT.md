@@ -1,23 +1,29 @@
 # Twiggy Genie — Production Deployment Guide
 
-This guide describes how to deploy **Twiggy Genie** using **Neon (PostgreSQL)**, **Render (Docker Backend + `/mcp`)**, and **Vercel (Frontend)**, and keep it accessible through **January 31**.
+This guide describes the live **Twiggy Genie** deployment using **Neon (PostgreSQL)**, **Render (Docker Backend + `/mcp`)**, and **Vercel (Frontend)**, and how to keep it accessible through **January 31**.
 
-> **Important:** No live cloud deployment or paid billing is activated automatically. You must sign in to Neon, Render, Vercel, and your LLM providers to authorize and publish.
+### Active Public Endpoints (Verified)
+- **Frontend (Vercel):** `https://twiggy-genie-one-sand.vercel.app`
+- **Backend (Render):** `https://twiggy-genie-xq4l.onrender.com`
+- **MCP (Streamable HTTP):** `https://twiggy-genie-xq4l.onrender.com/mcp`
 
 ---
 
 ## 1. Create the Neon PostgreSQL Database
 
-1. Sign in to [Neon Console](https://console.neon.tech) and create a new project (`twiggy-genie`, PostgreSQL 16).
-2. Copy the **Pooled connection string** (e.g. `postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=require`).
-3. Note: `backend/app/config.py` automatically normalizes `postgresql://` → `postgresql+asyncpg://` and `sslmode=require` → `ssl=require`.
+1. Sign in to [Neon Console](https://console.neon.tech) and create a project (`little-mud-14208624`, PostgreSQL).
+2. Copy the **Pooled connection string** (e.g. `postgresql://user:pass@ep-xxx-pooler.region.aws.neon.tech/neondb?sslmode=verify-full`).
+3. **Configuration Applied (`backend/app/config.py`):**
+   - Automatically normalizes `postgresql://` / `postgres://` → `postgresql+asyncpg://`.
+   - Strips unsupported `channel_binding` query parameters for `asyncpg`.
+   - Converts `sslmode=...` → `ssl=...` (preserving `ssl=verify-full`), paired with `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt` when needed.
 4. **Free Tier Limits:** `100` CU-hours/month, `1 GB` storage, `5 GB` egress, scales to zero after 5 minutes of inactivity.
 
 ## 2. Configure the Render Backend (`render.yaml`)
 
 1. Sign in to [Render Dashboard](https://dashboard.render.com) → **New +** → **Blueprint**, and connect `Yogendra-A/Twiggy-Genie`.
-2. Render reads [render.yaml](render.yaml) (`plan: free`, `rootDir: backend`, `dockerfilePath: ./Dockerfile`, `healthCheckPath: /health`).
-3. **Free Tier Limits:** `512 MB` RAM (measured backend footprint: ~`145 MiB`), `750` free instance hours/month, spins down after `15` minutes of inactivity (~`50–60s` cold start).
+2. Render configuration: `plan: free`, **Root Directory:** `backend`, **Dockerfile Path:** `./Dockerfile`, `healthCheckPath: /health`.
+3. **Free Tier Limits:** `512 MB` RAM, `750` free instance hours/month, spins down after `15` minutes of inactivity (~`50–60s` cold start).
 
 ## 3. Set Backend Environment Secrets in Render
 
@@ -26,10 +32,11 @@ Set the following secrets in Render → **Environment**:
 - `ENVIRONMENT=production`
 - `DATABASE_URL=<your Neon pooled URL>`
 - `JWT_SECRET_KEY=<32+ char random secret; Render generateValue creates one>` (dev placeholders are rejected in production)
-- `CORS_ORIGINS=https://<your-vercel-domain>.vercel.app` (no wildcard `*` in production)
+- `CORS_ORIGINS=["https://twiggy-genie-one-sand.vercel.app"]` (JSON array; trailing slashes are normalized in `backend/app/config.py`, and wildcard `*` is rejected in production)
 - `GEMINI_API_KEY=<funded/active Gemini API key>`
 - `GROQ_API_KEY=<active Groq API key for fallback & Whisper>`
-- `MCP_INTERNAL_URL=http://127.0.0.1:10000/mcp` (or `http://127.0.0.1:${PORT}/mcp` — match Render's port; Render default `PORT=10000`)
+- `PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt`
+- `MCP_INTERNAL_URL`: Automatically defaults to `http://127.0.0.1:${PORT:-8000}/mcp` in `backend/app/config.py`, and `backend/app/mcp/server.py` configures `TransportSecuritySettings` for `RENDER_EXTERNAL_HOSTNAME` so public HTTPS `/mcp` requests are accepted without `421 Misdirected Request`.
 
 ## 4. Run Migrations and Seed the Dataset
 
