@@ -110,13 +110,43 @@ async def search_restaurants(
 
     if params.query and params.query.strip():
         pattern = f"%{params.query.strip()}%"
+        q_lower = params.query.strip().lower()
+        dessert_keywords = (
+            "gulab jamun",
+            "rasmalai",
+            "brownie",
+            "kheer",
+            "halwa",
+            "ice cream",
+            "cake",
+            "kulfi",
+            "ladoo",
+            "laddu",
+            "barfi",
+            "payasam",
+            "tiramisu",
+            "pudding",
+            "pastry",
+            "mousse",
+            "jamun",
+            "rasgulla",
+            "jalebi",
+        )
+        if q_lower in {"dessert", "desserts", "sweet", "sweets"}:
+            dish_name_filter = or_(
+                Dish.name.ilike(pattern),
+                *[Dish.name.ilike(f"%{kw}%") for kw in dessert_keywords],
+            )
+        else:
+            dish_name_filter = Dish.name.ilike(pattern)
+
         rest_matches = or_(
             Restaurant.name.ilike(pattern),
             Restaurant.cuisine.ilike(pattern),
         )
         has_any_eligible_dish = exists(select(1).where(*dish_conditions))
         has_matching_eligible_dish = exists(
-            select(1).where(*dish_conditions, Dish.name.ilike(pattern))
+            select(1).where(*dish_conditions, dish_name_filter)
         )
         stmt = stmt.where(
             or_(

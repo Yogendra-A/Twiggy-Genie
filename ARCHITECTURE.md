@@ -340,10 +340,10 @@ Elapsed-time progression is computed deterministically from `orders.created_at` 
   - **Hinglish:** Language-aware `SYSTEM_PROMPT`, Hinglish constraint/approval/caveat guards in `graph.py`, and `users.preferred_language` (`en` | `hinglish` | `hi`, Alembic `0005`).
   - **Group Ordering:** `group_orders` (`OPEN` → `CHECKOUT_PENDING` → `ORDERED` / `CLOSED` / `EXPIRED`), SHA-256 `group_order_invites`, `group_order_members`, `group_order_items`, live SSE sync, and host-only checkout reusing `preview_order` / `place_order`.
   - **Context Recommendations:** `GET /api/context/recommendations` combining `Asia/Kolkata` meal periods, Open-Meteo city-center weather (3s timeout, 10m cache, honest `unavailable` fallback), preference memory, and real catalog inventory.
-- **Phase 8 Evaluation & Provider Resilience:**
-  - `LLMRouter` caches `thought_signature`-incompatible Gemini models per process and parses Groq `Retry-After` headers for `429` backoff.
-  - `search_restaurants` MCP default `limit` reduced from `10` to `5` to reduce prompt token usage.
-  - `eval/` provides reproducible multi-turn evaluation (`eval/results/baseline.*`, `final.*`, `adversarial.*`).
+- **Phase 8B Provider & Reliability Hardening:**
+  - `_NativeGeminiChatModel` (`google-genai==1.75.0`) preserves provider-returned `thought_signature` and `function_call` parts via `_gemini_raw_parts` across multi-turn tool execution without synthesizing signatures.
+  - `LLMRouter` enforces quota-aware cooldowns (`600s` on daily RPD/TPD exhaustion, `20s` on transient errors) and `Retry-After` jittered exponential backoff.
+  - Compact `build_context_summary` + `history_rows[-8:]` + `"dessert"` category expansion in `catalog_service.py`.
 
 ---
 

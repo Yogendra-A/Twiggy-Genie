@@ -650,3 +650,78 @@ async def test_context_recommendations_time_weather_cache_and_fallback(
     for rec in data["recommendations"]:
         assert rec["price"] <= 350
         assert len(rec["reasons"]) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 8B Regression Tests: Gemini Adapter, Cooldowns & Dessert Search
+# ---------------------------------------------------------------------------
+
+
+def test_native_gemini_message_conversion_preserves_raw_parts():
+    from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+    from app.agent.llm import _NativeGeminiChatModel
+
+    raw_part = {
+        "function_call": {"name": "search_restaurants", "args": {"city": "Bengaluru"}},
+        "thought_signature": "c2lnX3Rlc3RfMTIz",
+    }
+    ai_msg = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "gemini_tc_0_abc",
+                "name": "search_restaurants",
+                "args": {"city": "Bengaluru"},
+                "type": "tool_call",
+            }
+        ],
+        additional_kwargs={"_gemini_raw_parts": [raw_part]},
+    )
+    sys_inst, contents = _NativeGeminiChatModel._convert_messages(
+        [
+            SystemMessage(content="System rule"),
+            HumanMessage(content="Find veg food"),
+            ai_msg,
+            ToolMessage(content='{"items": []}', tool_call_id="gemini_tc_0_abc"),
+        ]
+    )
+    assert sys_inst == "System rule"
+    assert len(contents) == 3
+    assert contents[1].role == "model"
+    assert contents[1].parts[0].thought_signature is not None
+    assert contents[2].role == "user"
+    assert contents[2].parts[0].function_response.name == "search_restaurants"
+
+
+@pytest.mark.asyncio
+async def test_llm_router_cooldown_and_dessert_search(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+):
+    from app.agent.llm import reset_provider_cooldowns
+    from app.schemas.commerce import RestaurantSearchParams
+    from app.services.catalog_service import search_restaurants
+
+    await seed_dataset(db_session)
+    reset_provider_cooldowns()
+
+    # Dessert query expansion should find real tree-nut-free dessert dishes under 150 in Bengaluru
+    token, _ = await _register_user(
+        client,
+        email="dessert_test@example.com",
+        name="Dessert Tester",
+        city="Bengaluru",
+        diet="veg",
+        allergens=["tree_nut"],
+    )
+    assert token
+    user = await db_session.scalar(
+        select(User).where(User.email == "dessert_test@example.com")
+    )
+    assert user is not None
+    res = await search_restaurants(
+        db_session,
+        user=user,
+        params=RestaurantSearchParams(city="Bengaluru", query="dessert", max_price=150),
+    )
+    assert res.total >= 1

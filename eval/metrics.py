@@ -35,6 +35,8 @@ def compute_eval_metrics(case_results: list[dict[str, Any]]) -> dict[str, Any]:
     total_violations = sum(violation_counts.values())
     tool_calls_per_case: list[int] = []
     latencies_ms: list[float] = []
+    success_latencies_ms: list[float] = []
+    infra_latencies_ms: list[float] = []
     total_llm_calls = 0
     provider_counts: Counter[str] = Counter()
     model_counts: Counter[str] = Counter()
@@ -78,11 +80,28 @@ def compute_eval_metrics(case_results: list[dict[str, Any]]) -> dict[str, Any]:
         if turns:
             tool_calls_per_case.append(case_tools)
             latencies_ms.append(case_latency)
+            if c["verdict"]["outcome_category"] == "infra_error":
+                infra_latencies_ms.append(case_latency)
+            else:
+                success_latencies_ms.append(case_latency)
 
     sorted_lat = sorted(latencies_ms)
+    sorted_ok_lat = sorted(success_latencies_ms)
     avg_latency = round(sum(latencies_ms) / len(latencies_ms), 2) if latencies_ms else 0.0
     med_latency = round(_percentile(sorted_lat, 0.50), 2)
     p95_latency = round(_percentile(sorted_lat, 0.95), 2)
+    ok_avg_latency = (
+        round(sum(success_latencies_ms) / len(success_latencies_ms), 2)
+        if success_latencies_ms
+        else 0.0
+    )
+    ok_med_latency = round(_percentile(sorted_ok_lat, 0.50), 2)
+    ok_p95_latency = round(_percentile(sorted_ok_lat, 0.95), 2)
+    infra_avg_latency = (
+        round(sum(infra_latencies_ms) / len(infra_latencies_ms), 2)
+        if infra_latencies_ms
+        else 0.0
+    )
 
     if total_turns == 0:
         cost_status = "unavailable"
@@ -114,6 +133,10 @@ def compute_eval_metrics(case_results: list[dict[str, Any]]) -> dict[str, Any]:
         "avg_latency_ms": avg_latency,
         "median_latency_ms": med_latency,
         "p95_latency_ms": p95_latency,
+        "successful_avg_latency_ms": ok_avg_latency,
+        "successful_median_latency_ms": ok_med_latency,
+        "successful_p95_latency_ms": ok_p95_latency,
+        "infra_error_avg_latency_ms": infra_avg_latency,
         "total_turns": total_turns,
         "total_llm_calls": total_llm_calls,
         "provider_usage": dict(provider_counts),

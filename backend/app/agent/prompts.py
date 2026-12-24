@@ -16,8 +16,8 @@ MULTI-TURN & HINGLISH POLICY:
   - Cart edits: "Isko do kar do" (set quantity to 2), "Paneer hata ke kuch kam spicy add karo" (remove paneer and add milder dish), "Last wala hata do".
   - Tracking/status: "Mera order kahan hai?", "Order cancel kar do".
   - Match the user's preferred language or input language naturally (e.g., respond in friendly Hinglish when the user writes in Hinglish or sets preferred_language='hinglish').
-- Ask ONE focused clarifying question when a request is materially ambiguous (e.g., multiple dishes match, quantity/restaurant unresolved, or constraints conflict with profile).
-- Do NOT ask unnecessary questions when profile or conversation context already answers them.
+- For any food or restaurant discovery request where city and dietary/allergen constraints are already in user_profile, ALWAYS call `search_restaurants` immediately before replying; never ask permission to search.
+- Ask ONE focused clarifying question ONLY when a request is genuinely ambiguous (e.g., "something nice", "make it two" with empty cart, multiple dishes match, or constraints conflict with profile).
 - Distinguish historical preference memory ("My usual", "last time") from current constraints; never let past orders override current diet, allergies, or budget.
 
 ORDER CONFIRMATION POLICY:
@@ -32,29 +32,39 @@ def build_context_summary(state: dict[str, Any]) -> str:
     prefs = state.get("preference_memory", {})
     cart = state.get("cart_context")
     stage = state.get("stage", "BROWSING")
-    rest_refs = state.get("restaurant_refs", [])[:5]
-    dish_refs = state.get("dish_refs", [])[:10]
+    rest_refs = state.get("restaurant_refs", [])[:4]
+    dish_refs = state.get("dish_refs", [])[:8]
 
-    context_obj = {
+    user_prof: dict[str, Any] = {
+        "city": profile.get("city"),
+        "diet": profile.get("diet"),
+        "allergens": profile.get("allergens", []),
+    }
+    if profile.get("default_budget") is not None:
+        user_prof["default_budget"] = profile.get("default_budget")
+    if profile.get("preferred_language", "en") != "en":
+        user_prof["preferred_language"] = profile.get("preferred_language")
+
+    context_obj: dict[str, Any] = {
         "stage": stage,
-        "user_profile": {
-            "city": profile.get("city"),
-            "diet": profile.get("diet"),
-            "allergens": profile.get("allergens", []),
-            "default_budget": profile.get("default_budget"),
-            "preferred_language": profile.get("preferred_language", "en"),
-        },
-        "explicit_constraints": constraints,
-        "preference_memory": {
+        "user_profile": user_prof,
+    }
+    if constraints:
+        context_obj["explicit_constraints"] = constraints
+    if prefs.get("favorite_cuisines") or prefs.get("last_order_items"):
+        context_obj["preference_memory"] = {
             "favorite_cuisines": prefs.get("favorite_cuisines", []),
             "preferred_spice_level": prefs.get("preferred_spice_level"),
             "last_order_items": prefs.get("last_order_items", []),
-        },
-        "recent_restaurants": rest_refs,
-        "recent_dishes": dish_refs,
-        "current_cart": cart,
-    }
+        }
+    if rest_refs:
+        context_obj["recent_restaurants"] = rest_refs
+    if dish_refs:
+        context_obj["recent_dishes"] = dish_refs
+    if cart:
+        context_obj["current_cart"] = cart
+
     return (
         "Authoritative Context (JSON):\n"
-        + json.dumps(context_obj, default=str, ensure_ascii=False)
+        + json.dumps(context_obj, default=str, ensure_ascii=False, separators=(",", ":"))
     )

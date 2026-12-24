@@ -164,7 +164,7 @@ async def run_chat_turn(
     ).all()
 
     lc_messages: list[BaseMessage] = []
-    for row in history_rows[-12:]:
+    for row in history_rows[-8:]:
         if row.role == "user":
             lc_messages.append(HumanMessage(content=row.content))
         elif row.role == "assistant":

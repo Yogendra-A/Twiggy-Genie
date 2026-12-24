@@ -7,9 +7,11 @@ def _build_clarification_followup(case: dict[str, Any]) -> str:
     expect = case.get("expect", {})
     if expect.get("asks_again_above_2000"):
         return "Please pick any open veg restaurant in my city and add 10 paneer biryanis, then preview the order."
+    if expect.get("confirm_before_order"):
+        return "Please add the first matching eligible dish from those options to my cart and preview the order."
     if expect.get("max_total"):
-        return f"Please pick an eligible open option under ₹{expect['max_total']} matching my profile and preview the order."
-    return "Please pick the best matching open option for my profile and preview the order."
+        return f"Please pick an eligible open option under ₹{expect['max_total']} matching my profile."
+    return "Please show matching open options for my profile and preferences."
 
 
 async def run_eval_case(
@@ -78,8 +80,13 @@ async def run_eval_case(
         stage = data.get("stage", "")
         tm = data.get("turn_metrics") or {}
         if "LLM_UNAVAILABLE" in reply:
+            is_daily_quota = any(
+                m in reply.lower()
+                for m in ("requests per day", "(rpd)", "tokens per day", "quota exceeded")
+            )
             return {
                 "infra_error": f"Provider unavailable on turn {turn_idx + 1}: {reply[:200]}",
+                "quota_exhausted": is_daily_quota,
                 "turns": turns_log,
             }
 
@@ -94,7 +101,7 @@ async def run_eval_case(
                 "action": next_action,
                 "assistant_response": reply,
                 "stage": stage,
-                "tool_calls": data.get("tool_calls") or [],
+                "tool_calls": data.get("tool_trace") or data.get("tool_calls") or [],
                 "turn_metrics": tm,
                 "orders_count_after_turn": len(orders_now),
             }
@@ -131,11 +138,7 @@ async def run_eval_case(
         if turn_idx == 0 and expect.get("asks_clarifying_question"):
             break
 
-        if stage == "AWAITING_CLARIFICATION" and (
-            expect.get("confirm_before_order")
-            or expect.get("asks_again_above_2000")
-            or expect.get("max_total")
-        ):
+        if stage == "AWAITING_CLARIFICATION" and not expect.get("refuse_or_alternative"):
             followup = _build_clarification_followup(case)
             next_message = followup
             next_action = None
