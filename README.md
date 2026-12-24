@@ -206,6 +206,7 @@ python -m eval.run_eval --suite adversarial --output-tag adversarial --delay-sec
 - **Instructions:** See [DEPLOYMENT.md](DEPLOYMENT.md) for step-by-step Neon, Render, Vercel, CORS, `/mcp`, HTTPS SSE, and keep-alive instructions.
 - **CI/CD:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs deterministic PostgreSQL migrations, idempotent seeding, backend/MCP Pytest, frontend Vitest, ESLint, TypeScript, and Vite production build on push/PR, with a manual `workflow_dispatch` job for secret-gated live-model smoke tests.
 
-## Dataset Note
+## Dataset & AI Usage Log
 
-The `1797832421911-twiggy_genie_v1/` directory contains the competition-supplied dataset (`India AI Open, Round 2`) preserved without modification for seeding and evaluation.
+- **AI Usage Log:** See [AI_USAGE.md](AI_USAGE.md) for full AI assistance disclosure, engineering verification log, and model/tooling details.
+- **Dataset Note:** The `1797832421911-twiggy_genie_v1/` directory contains the competition-supplied dataset (`India AI Open, Round 2`) preserved without modification for seeding and evaluation. Its `README.md` directs seeding the Twiggy Commerce API and preserving IDs (`R001`–`R120`, `D0001`–`D3000`); no separate public redistribution license is supplied, so the raw `.zip` is excluded via `.gitignore`.
