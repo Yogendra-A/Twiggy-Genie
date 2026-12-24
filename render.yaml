@@ -1,0 +1,39 @@
+services:
+  - type: web
+    name: twiggy-genie-backend
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
+      - key: GROQ_WHISPER_MODEL
+        value: whisper-large-v3-turbo
+      - key: GEMINI_INPUT_COST_PER_1M_USD
+        value: "0.30"
+      - key: GEMINI_OUTPUT_COST_PER_1M_USD
+        value: "2.50"
+      - key: GROQ_INPUT_COST_PER_1M_USD
+        value: "0.17"
+      - key: GROQ_OUTPUT_COST_PER_1M_USD
+        value: "0.36"
+      - key: EVAL_RATE_LIMIT_MAX_REQUESTS
+        value: "120"
+      - key: CHAT_RATE_LIMIT_MAX_REQUESTS
+        value: "30"

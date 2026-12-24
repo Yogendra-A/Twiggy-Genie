@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,6 +39,8 @@ class Settings(BaseSettings):
 
     eval_rate_limit_max_requests: int = 120
     eval_rate_limit_window_seconds: int = 60
+    chat_rate_limit_max_requests: int = 30
+    chat_rate_limit_window_seconds: int = 60
 
     delivery_speed_kmph: float = 20.0
     confirmation_ttl_minutes: int = 10
@@ -79,12 +81,44 @@ class Settings(BaseSettings):
 
     dataset_dir: str = str(DEFAULT_DATASET_DIR)
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        url = str(value).strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+        if "sslmode=require" in url:
+            url = url.replace("sslmode=require", "ssl=require")
+        return url
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.environment == "production":
+            insecure_markers = (
+                "dev-only-insecure",
+                "change_me",
+                "secret",
+            )
+            if len(self.jwt_secret_key) < 32 or any(
+                m in self.jwt_secret_key.lower() for m in insecure_markers
+            ):
+                raise ValueError(
+                    "Production JWT_SECRET_KEY must be at least 32 characters and not a development placeholder."
+                )
+            if "*" in self.cors_origins:
+                raise ValueError(
+                    "Wildcard '*' is not permitted in CORS_ORIGINS when ENVIRONMENT=production."
+                )
+        return self
 
 
 @lru_cache

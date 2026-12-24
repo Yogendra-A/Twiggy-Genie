@@ -33,3 +33,4 @@ class SlidingWindowRateLimiter:
 
 
 eval_rate_limiter = SlidingWindowRateLimiter()
+chat_rate_limiter = SlidingWindowRateLimiter()

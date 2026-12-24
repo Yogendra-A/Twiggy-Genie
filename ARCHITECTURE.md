@@ -344,6 +344,9 @@ Elapsed-time progression is computed deterministically from `orders.created_at` 
   - `_NativeGeminiChatModel` (`google-genai==1.75.0`) preserves provider-returned `thought_signature` and `function_call` parts via `_gemini_raw_parts` across multi-turn tool execution without synthesizing signatures.
   - `LLMRouter` enforces quota-aware cooldowns (`600s` on daily RPD/TPD exhaustion, `20s` on transient errors) and `Retry-After` jittered exponential backoff.
   - Compact `build_context_summary` + `history_rows[-8:]` + `"dessert"` category expansion in `catalog_service.py`.
+- **Phase 9 Production Readiness:**
+  - Multi-stage `backend/Dockerfile` + `backend/.dockerignore` (removes build compilers from runtime image), `render.yaml`, `frontend/vercel.json`, and `.github/workflows/ci.yml`.
+  - Production `Settings` validator rejects placeholder `JWT_SECRET_KEY` or wildcard `CORS_ORIGINS`; `normalize_database_url` handles `postgres://`/`postgresql://` and `sslmode=require` → `ssl=require`; `chat_rate_limiter` protects `/api/chat/*`.
 
 ---
 

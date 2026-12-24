@@ -10,7 +10,9 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import bearer_scheme, get_current_user
+from app.config import get_settings
 from app.core.exceptions import AppError
+from app.core.rate_limit import chat_rate_limiter
 from app.db.models import User
 from app.db.session import AsyncSessionLocal, get_db
 from app.schemas.chat import (
@@ -87,6 +89,12 @@ async def send_chat_message(
             status_code=401,
         )
     bearer_token = credentials.credentials
+    settings = get_settings()
+    chat_rate_limiter.check(
+        key=str(current_user.id),
+        max_requests=settings.chat_rate_limit_max_requests,
+        window_seconds=settings.chat_rate_limit_window_seconds,
+    )
 
     if not payload.stream:
         turn = await run_chat_turn(
