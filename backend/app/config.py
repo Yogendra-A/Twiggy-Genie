@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -89,16 +90,27 @@ class Settings(BaseSettings):
             url = "postgresql+asyncpg://" + url[len("postgres://") :]
         elif url.startswith("postgresql://"):
             url = "postgresql+asyncpg://" + url[len("postgresql://") :]
-        if "sslmode=require" in url:
-            url = url.replace("sslmode=require", "ssl=require")
+        parts = urlsplit(url)
+        if parts.query:
+            filtered = []
+            for k, v in parse_qsl(parts.query, keep_blank_values=True):
+                if k == "channel_binding":
+                    continue
+                if k == "sslmode":
+                    filtered.append(("ssl", v))
+                else:
+                    filtered.append((k, v))
+            url = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, urlencode(filtered), parts.fragment)
+            )
         return url
 
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
-        return value
+            return [origin.strip().rstrip("/") for origin in value.split(",") if origin.strip()]
+        return [str(origin).strip().rstrip("/") for origin in value if str(origin).strip()]
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":
