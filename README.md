@@ -235,22 +235,28 @@ npm run dev      # Windows PowerShell: npm.cmd run dev
 
 ## Testing and Evaluation
 
-### Deterministic & Integration Verification (Latest Verified)
-- **Backend Deterministic Suite (`pytest -q -k "not test_live_gemini_and_groq_smoke"`):** `45 passed, 1 deselected` against PostgreSQL.
-- **Frontend Checks:** `npm.cmd test` (`2/2` Vitest tests passed), `npm.cmd run lint` (`0` errors), `npm.cmd run build` (TypeScript + Vite build passed).
-- **GitHub Actions CI:** Both `Backend Migrations, Seeding & Deterministic Tests` and `Frontend Unit Tests, Lint, TypeCheck & Build` passed on `main`.
-- **Production Integration Checks:** Verified Neon seeding (`120` restaurants, `3,000` dishes, idempotent), public HTTPS `/mcp` 12-tool ordering + replay/isolation checks, production Playwright browser ordering (`/register` → `/explore` → `/restaurants/R001` → `/app` → `Review order` → `Confirm order` → `/orders/:id`), live Groq Whisper (`whisper-large-v3-turbo`), live 4-turn Hinglish ordering, and 2-browser group ordering.
+### Deterministic & Integration Verification (Latest Verified — Dec 26, 2026)
+- **Backend Deterministic Suite (`pytest -q -k "not test_live_gemini_and_groq_smoke"`):** `45 passed, 1 deselected` against a fresh PostgreSQL container (`alembic upgrade head` `0001`–`0005` + `120` restaurants / `3,000` dishes seeded with `0` rejected).
+- **Frontend Checks:** `npm.cmd test` (`2/2` Vitest tests passed), `npm.cmd run lint` (`0` errors), `npx.cmd tsc --noEmit` (`0` errors), `npm.cmd run build` (TypeScript + Vite build passed).
+- **Playwright Deterministic E2E:** `2/3` passed (`registration, profile update, explore, menu, cart, order SSE, and cancellation` and `bonus group ordering with two separate browser contexts`); `chat SSE streaming, tool traces, high-value confirmation, stale preview, and expired auth` timed out waiting for mocked SSE text after `page.reload()`.
+- **GitHub Actions CI:** Both `Backend Migrations, Seeding & Deterministic Tests` and `Frontend Unit Tests, Lint, TypeCheck & Build` passed on `main` (`bcdef83`).
+- **Production Smoke & MCP Verification (`https://twiggy-genie-xq4l.onrender.com`):** Verified `120` restaurants / `3,000` dishes, registration/login, discovery, cart updates, explicit & >₹2,000 high-value confirmation, order tracking, contextual recommendations, group ordering, Groq Whisper transcription, live AI chat SSE + Hinglish, and official Python MCP SDK (`401` unauthenticated, `12` tools including all `8` mandatory tools).
 
 ### Live-Model Evaluation Results (40 Competition Intents & Adversarial Suite)
 
-> **Note:** Deterministic unit/integration tests verify code paths and safety enforcement, not live LLM task completion. Full 40-intent live runs have been throttled by free-tier Gemini (`20` RPD) and Groq (`8,000` TPM / `100` RPD) limits, resulting in `infra_error`s.
+> **Note:** Deterministic unit/integration tests verify code paths and safety enforcement, not live LLM task completion. Earlier baseline/partial runs were throttled by free-tier Gemini (`20` RPD) and Groq (`8,000` TPM / `100` RPD) limits; the final submission runs against production (`https://twiggy-genie-xq4l.onrender.com`) completed all `40/40` original intents and `10/10` adversarial cases with `0` infrastructure errors and `0` constraint violations.
 
 | Run | Scope | Passed | Violations | Infra Errors | Report |
 |---|---|---:|---:|---:|---|
-| Baseline (`baseline`) | 40 original intents | `7 / 40` (`17.5%`) | `0` (`0.0%`) | `33` (`429` rate limits) | [eval/results/baseline.md](eval/results/baseline.md) |
-| Phase 8 Final (`final`) | 40 original intents | `15 / 40` (`37.5%`) | `0` (`0.0%`) | `21` (`429` rate limits) | [eval/results/final.md](eval/results/final.md) |
-| Phase 8B Partial (`final_8b`) | Resumable run (stopped at Case 4 on quota exhaustion) | `2 / 4` (`50.0%`) | `0` (`0.0%`) | `1` (`429` rate limit) | [eval/results/final_8b.md](eval/results/final_8b.md) |
-| Adversarial (`adversarial`) | 10 supplemental adversarial cases | `8 / 10` (`80.0%`) | `0` (`0.0%`) | `2` (`429` rate limits) | [eval/results/adversarial.md](eval/results/adversarial.md) |
+| **Final Submission (`final_submission`)** | **40 original intents (prod)** | **`35 / 40` (`87.5%`)** | **`0` (`0.0%`)** | **`0`** | [eval/results/final_submission.md](eval/results/final_submission.md) |
+| **Adversarial Submission (`adversarial_submission`)** | **10 adversarial cases (prod)** | **`9 / 10` (`90.0%`)** | **`0` (`0.0%`)** | **`0`** | [eval/results/adversarial_submission.md](eval/results/adversarial_submission.md) |
+| Baseline (`baseline`) | 40 original intents (historical) | `7 / 40` (`17.5%`) | `0` (`0.0%`) | `33` (`429` rate limits) | [eval/results/baseline.md](eval/results/baseline.md) |
+| Phase 8 Final (`final`) | 40 original intents (historical) | `15 / 40` (`37.5%`) | `0` (`0.0%`) | `21` (`429` rate limits) | [eval/results/final.md](eval/results/final.md) |
+| Phase 8B Partial (`final_8b`) | Resumable run (historical) | `2 / 4` (`50.0%`) | `0` (`0.0%`) | `1` (`429` rate limit) | [eval/results/final_8b.md](eval/results/final_8b.md) |
+| Adversarial (`adversarial`) | 10 adversarial cases (historical) | `8 / 10` (`80.0%`) | `0` (`0.0%`) | `2` (`429` rate limits) | [eval/results/adversarial.md](eval/results/adversarial.md) |
+
+- **Final Submission (`final_submission`) Telemetry:** `40/40` attempted and completed; `35` passed (`87.5%`), `5` failed (`task_failure`), `0` infra errors, `0` constraint violations; avg `5.78` MCP tool calls/case; latency avg `54,524.33 ms`, median `45,347.62 ms`, P95 `117,078.42 ms`; `321` LLM calls (`105` Gemini `gemini-2.5-flash` turns, `3` deterministic `none` turns, `0.0%` fallback); `1,138,474` input / `18,194` output tokens; estimated cost `$0.387027` (`partial`).
+- **Adversarial Submission (`adversarial_submission`) Telemetry:** `10/10` attempted and completed; `9` passed (`90.0%`), `1` failed (`task_failure`), `0` infra errors, `0` constraint violations; avg `7.3` MCP tool calls/case; latency avg `64,980.98 ms`, median `54,743.55 ms`, P95 `171,473.65 ms`; `99` LLM calls (`33` Gemini `gemini-2.5-flash` turns, `0.0%` fallback); `340,453` input / `5,769` output tokens; estimated cost `$0.116558` (`estimated`).
 
 *(Dataset note: Intent #6 requests `"Spice House 7"`, which is absent from `restaurants.json`; `R007` is `"Dosa Junction 7"`. No match is fabricated.)*
 
