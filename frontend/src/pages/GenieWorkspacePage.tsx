@@ -23,6 +23,7 @@ import { ContextualRecommendations } from "../components/ContextualRecommendatio
 import { OrderConfirmationCard } from "../components/OrderConfirmationCard";
 import { OrderTimeline } from "../components/OrderTimeline";
 import { SafeMarkdown } from "../components/SafeMarkdown";
+import { markdownToSpeechText } from "../utils/markdownSpeech";
 import { ToolTraceList, type LiveToolTrace } from "../components/ToolTraceList";
 import { useAuth } from "../context/useAuth";
 import type {
@@ -118,9 +119,11 @@ export function GenieWorkspacePage() {
 
   const speakText = useCallback(
     (msgId: string, text: string) => {
-      if (!speechSupported || !text.trim()) return;
+      if (!speechSupported) return;
+      const spokenText = markdownToSpeechText(text);
+      if (!spokenText) return;
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
+      const utterance = new SpeechSynthesisUtterance(spokenText);
       utterance.lang = speechLang;
       utterance.onend = () => setSpeakingMsgId(null);
       utterance.onerror = () => setSpeakingMsgId(null);
